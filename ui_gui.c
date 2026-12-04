@@ -944,8 +944,9 @@ static bool form_tarefa(const char *titulo, const TarefaCfg *base, TipoTarefa ti
     CtxTarefa k = {ids, nids, proprio, min_ingresso, tipo, srv, *base, base->prazo, per, tmp, ""};
     Linhas intro = {0};
     lin_add(&intro, C_TEXTO, true, "Tipo: %s", tipo_nome(tipo, srv));
-    if (aper) lin_add(&intro, C_FRACO, false, "Aperiódica: período 0, chega uma vez (no ingresso) e só executa por um servidor.");
-    if (esp) lin_add(&intro, C_FRACO, false, "Esporádica: ocorrências relativas ao ingresso, a pelo menos o intervalo mínimo uma da outra; executa por um servidor.");
+    if (aper) lin_add(&intro, C_FRACO, false, "Aperiódica: período 0, chega uma vez (no ingresso).");
+    if (esp) lin_add(&intro, C_FRACO, false, "Esporádica: ocorrências relativas ao ingresso, a pelo menos o intervalo mínimo uma da outra.");
+    if (aper || esp) lin_add(&intro, C_FRACO, false, "Executa por um servidor; sem nenhum servidor no sistema, disputa a CPU direto.");
     if (tipo == TIPO_SERVIDOR) lin_add(&intro, C_FRACO, false, "Servidor: executa as aperiódicas/esporádicas; a duração é a capacidade por período.");
     lin_add(&intro, C_FRACO, false, "Ao confirmar, os campos viram a linha do arquivo .txt e passam pelas mesmas regras do arquivo.");
     if (min_ingresso > 0) lin_add(&intro, C_FRACO, false, "A simulação está no instante %d: o ingresso deve ser >= %d.", min_ingresso, min_ingresso);

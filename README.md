@@ -374,8 +374,16 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
 
 ### Como os servidores executam (req. 1.1, 2.1 e 2.2; seção 2.8 do capítulo)
 
-- Aperiódicas e esporádicas **nunca disputam a CPU sozinhas**: quando chegam, vão
-  para uma **fila global FIFO** (pela chegada da ativação; empate pelo id).
+- Havendo algum servidor, aperiódicas e esporádicas **não disputam a CPU sozinhas**:
+  quando chegam, vão para uma **fila global FIFO** (pela chegada da ativação; empate
+  pelo id).
+- **Sem nenhum servidor** no sistema (resposta do professor), elas **disputam a CPU
+  direto** com as periódicas, com a prioridade do algoritmo. Como o escalonador só
+  sabe calcular a prioridade de uma periódica, cada uma é vista como periódica: a
+  esporádica com período = intervalo mínimo (o pior caso de chegada dela); a
+  aperiódica com prazo, com período = prazo (no RM é o Deadline Monotonic); a sem
+  prazo, com período e deadline infinitos (menor prioridade no RM e no EDF). Ex.:
+  `tests/validos/29_sem_servidor_disputa_direto.txt`.
 - O servidor é uma tarefa periódica comum para o escalonador: prioridade do
   algoritmo (RM: período; EDF: chegada do período + prazo; no SS, a chegada é o
   início do intervalo ativo) e o mesmo desempate do req. 4.3. Ele só disputa a CPU
@@ -430,11 +438,12 @@ primeiro e depois aperiódicas e esporádicas (que dependem dos servidores).
 - **M CPUs**: o limite de 1 CPU vezes M. O capítulo só tem testes para 1 CPU; é a
   extensão mais simples, mas com fila global é uma aproximação (efeito Dhall), por
   isso o Gantt continua mostrando qualquer perda de prazo.
-- **Aperiódica/esporádica**: precisa de pelo menos um servidor (sem servidor ela
-  esperaria para sempre). A soma de C/intervalo mínimo das esporádicas tem de
-  caber no que os servidores oferecem (soma de C/P dos PS, DS e SS, mais o tempo
-  livre se houver BS).
-- `--sem-teste` desliga o teste (menos a exigência de servidor), para mostrar
+- **Aperiódica/esporádica**: com servidor, a soma de C/intervalo mínimo das
+  esporádicas tem de caber no que os servidores oferecem (soma de C/P dos PS, DS e
+  SS, mais o tempo livre se houver BS). Sem nenhum servidor, a esporádica entra no
+  teste como uma periódica de período |periodo|, e a aperiódica (que chega uma vez
+  só, sem taxa de chegada) não muda U.
+- `--sem-teste` desliga o teste, para mostrar
   sobrecarga e perda de prazo como no Projeto A. As edições durante a simulação
   não passam pelo teste: o debugger pode criar sobrecarga de propósito.
 
@@ -674,7 +683,8 @@ de tamanho.
   próprio; uma falha (divisão por zero, estouro) para a simulação no tick, sem
   inventar valor.
 - **Projeto B** (detalhes na seção "Projeto B"): o tipo da tarefa sai do período e
-  do id; aperiódicas e esporádicas só executam por servidores, numa fila FIFO; a
+  do id; aperiódicas e esporádicas executam por servidores, numa fila (sem nenhum
+  servidor, disputam a CPU direto com as periódicas); a
   tarefa fica com o servidor que a pegou até terminar ou até a capacidade dele
   acabar; a esporádica que viola o intervalo mínimo é ignorada com aviso; o teste
   de escalonabilidade roda antes de aceitar cada tarefa; as perdas de prazo de

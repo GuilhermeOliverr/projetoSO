@@ -169,7 +169,7 @@ typedef struct {
     char regra[160];   // de onde vem o limite (ex.: "RM, 1 CPU: n(2^(1/n)-1) com n = 3")
 } ResultadoTeste;
 
-extern bool g_teste_escalonabilidade;   // false com --sem-teste: só a regra "aperiódica precisa de servidor" continua valendo
+extern bool g_teste_escalonabilidade;   // false com --sem-teste: toda tarefa é aceita (para mostrar sobrecarga e perda de prazo)
 
 // Limite do RM com n tarefas e servidores DS de utilização total u_ds: n((u_ds+2)/(2u_ds+1))^(1/n) - n (+ u_ds); com u_ds = 0 é Liu & Layland
 double limite_rm(int n, double u_ds);

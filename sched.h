@@ -77,8 +77,9 @@ typedef enum {
  *                 ao ingresso) vêm em lista_eventos ("0,10,25");
  *   - SERVIDOR:   id BSxx, PSxx, DSxx ou SSxx (ver TipoServidor). É uma
  *                 tarefa periódica que executa as aperiódicas/esporádicas.
- * Aperiódicas e esporádicas NUNCA disputam a CPU diretamente: elas esperam
- * numa fila (FIFO) até um servidor pegá-las (req. 1.1 e 2.2). */
+ * Havendo servidor, aperiódicas e esporádicas não disputam a CPU diretamente:
+ * elas esperam numa fila até um servidor pegá-las (req. 1.1 e 2.2). Sem
+ * nenhum servidor, disputam a CPU com as periódicas (resposta do professor). */
 typedef enum {
     TIPO_PERIODICA,
     TIPO_APERIODICA,

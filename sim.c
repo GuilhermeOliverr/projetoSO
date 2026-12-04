@@ -243,7 +243,8 @@ static void iniciar_ativacao(TCB *k, int agora) {
  * (seção 2.8 do capítulo "Escalonamento de Tempo Real").
  *
  * Como encaixa no tick sem mexer no que já existia:
- *   - a aperiódica/esporádica NUNCA é candidata no escalonador. Quando chega,
+ *   - havendo algum servidor, a aperiódica/esporádica não é candidata no
+ *     escalonador (sem nenhum, ela disputa a CPU direto: ver ha_servidor). Quando chega,
  *     ela entra na FILA DE APERIÓDICAS, que é global e FIFO (o capítulo serve
  *     as requisições aperiódicas em FIFO): quem chegou antes vai antes;
  *   - o servidor é uma tarefa periódica como as outras: disputa a CPU com a
@@ -294,6 +295,48 @@ static int primeira_da_fila(const Estado *e) {
         if (aperiodica_livre(&e->tarefas[i]) && (melhor < 0 || cmp_fifo(&e->tarefas[i], &e->tarefas[melhor]) < 0))
             melhor = i;
     return melhor;
+}
+
+/* Existe algum servidor no sistema (que ainda não terminou)? Sem nenhum, a
+ * aperiódica e a esporádica disputam a CPU direto com as periódicas, na
+ * prioridade delas (resposta do professor: "se não tiver nenhum servidor, as
+ * tarefas aperiódicas concorrem com as periódicas diretamente"). Um servidor
+ * suspenso pelo usuário, ou que ainda não chegou, continua contando: ele
+ * existe, e a aperiódica espera por ele. */
+static bool ha_servidor(const Estado *e) {
+    for (int i = 0; i < e->n; i++)
+        if (tcb_eh_servidor(&e->tarefas[i]) && e->tarefas[i].estado != T_TERMINADA) return true;
+    return false;
+}
+
+/* Prioridade de uma candidata. A periódica e o servidor vão direto ao
+ * escalonador. A aperiódica/esporádica só é candidata sem servidor (ver
+ * ha_servidor), e o escalonador sabe calcular a prioridade de uma tarefa
+ * periódica: ele recebe uma CÓPIA dela vista como periódica, e só a
+ * prioridade calculada volta para o TCB (o período e o prazo não mudam):
+ *   - esporádica: período = intervalo mínimo |periodo|, o pior caso de
+ *     chegada dela (é como o capítulo a trata no RM);
+ *   - aperiódica com prazo: período = prazo, a única medida de urgência que
+ *     ela tem (no RM isso vira o Deadline Monotonic do capítulo);
+ *   - aperiódica sem prazo: período e deadline "infinitos" (PRIO_SEM_PRAZO),
+ *     a menor prioridade no RM e no EDF: ela usa o tempo que sobrar, e entre
+ *     elas vale o desempate comum (critério 3: quem ingressou antes).
+ * Ex.: RM com T1 (período 10) e A (aperiódica, prazo 4): A tem prioridade 4
+ * e passa na frente de T1; sem prazo, A só executa quando T1 não quer a CPU. */
+#define PRIO_SEM_PRAZO 1000000000
+static const char *prioridade_candidata(const Escalonador *esc, TCB *k, int t, char *erro, size_t tam) {
+    if (!tcb_eh_aperiodica(k)) return sched_atualizar(esc, k, t, erro, tam);
+    TCB v = *k;
+    if (k->tipo == TIPO_ESPORADICA) v.periodo = -k->periodo;
+    else v.periodo = k->prazo > 0 ? k->prazo : PRIO_SEM_PRAZO;
+    if (v.prazo <= 0) v.prazo = PRIO_SEM_PRAZO;
+    if (v.deadline_abs < 0) v.deadline_abs = PRIO_SEM_PRAZO;
+    const char *m = sched_atualizar(esc, &v, t, erro, tam);
+    if (!m) {
+        k->prio_nominal = v.prio_nominal;
+        k->prio_ativa = v.prio_ativa;
+    }
+    return m;
 }
 
 /* Servidor que pode trabalhar: já entrou no sistema, não terminou e não foi
@@ -461,6 +504,18 @@ static bool preparar_servidores(Simulador *s) {
     const Escalonador *esc = sched_obter(e->alg);
     int n = e->n, t = e->t;
 
+    /* Uma aperiódica que executava direto (não havia servidor) e um servidor
+     * foi adicionado: a partir de agora ela só executa por ele, então larga
+     * a CPU e entra na fila. */
+    if (ha_servidor(e))
+        for (int i = 0; i < n; i++) {
+            TCB *a = &e->tarefas[i];
+            if (tcb_eh_aperiodica(a) && a->servidor < 0 && a->estado == T_EXECUTANDO) {
+                a->estado = T_PRONTA;
+                a->cpu = -1;
+            }
+        }
+
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
         if (!tcb_eh_servidor(k) || k->atendendo < 0) continue;
@@ -604,9 +659,10 @@ static void distribuir_aperiodicas(Simulador *s) {
         }
     }
 
+    bool direto = !ha_servidor(e);   /* sem servidor, o escalonador já decidiu por ela */
     for (int i = 0; i < n; i++) {
         TCB *a = &e->tarefas[i];
-        if (!tcb_eh_aperiodica(a) || a->estado == T_TERMINADA || suspensa_pelo_usuario(a)) continue;
+        if (!tcb_eh_aperiodica(a) || a->estado == T_TERMINADA || suspensa_pelo_usuario(a) || direto) continue;
         const TCB *sv = a->servidor >= 0 ? &e->tarefas[a->servidor] : NULL;
         if (sv && sv->estado == T_EXECUTANDO) {
             a->estado = T_EXECUTANDO;
@@ -653,12 +709,14 @@ static bool escalonar(Simulador *s) {
      * algoritmo atual (RM, EDF, plugin ou fórmula). Se o escalonador não
      * conseguir (ex.: divisão por zero numa fórmula), nada foi decidido ainda:
      * devolvemos false com o motivo em s->erro, sem inventar uma prioridade.
-     * Aperiódicas e esporádicas não são candidatas (só executam por um
-     * servidor) e o BS também não (ele só pega CPU que sobrar, no fim). */
+     * Aperiódicas e esporádicas só são candidatas quando não há nenhum
+     * servidor (ver ha_servidor); com servidor, só executam por ele. O BS
+     * também não é candidato (ele só pega CPU que sobrar, no fim). */
+    bool direto = !ha_servidor(e);
     int nc = 0;
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
-        if (tcb_eh_aperiodica(k) || k->srv == SRV_BS) continue;
+        if ((tcb_eh_aperiodica(k) && !direto) || k->srv == SRV_BS) continue;
         if ((k->estado == T_PRONTA || k->estado == T_EXECUTANDO) && k->restante > 0) {
             /* Esgotou o quantum no tick anterior: volta para o fim da fila.
              * É a mesma condição do evento "fim de quantum" registrado mais
@@ -668,7 +726,7 @@ static bool escalonar(Simulador *s) {
              * campo, e o contador quantum_usado continua sendo zerado lá
              * embaixo, como sempre foi. */
             if (k->cpu >= 0 && k->quantum_usado >= e->quantum) k->fila_desde = t;
-            if (sched_atualizar(esc, k, t, s->erro, sizeof s->erro)) {
+            if (prioridade_candidata(esc, k, t, s->erro, sizeof s->erro)) {
                 free(cand);
                 return false;
             }
@@ -951,7 +1009,9 @@ static bool executar_tick(Simulador *s) {
                     if (k->srv == SRV_SS) k->ss_consumido++;
                 }
             } else {
-                s->cel[base + i] = tcb_eh_aperiodica(k) ? G_APERIODICA : G_EXEC;
+                /* Aperiódica por um servidor tem desenho próprio; sem
+                 * servidor ela executa direto, como uma periódica. */
+                s->cel[base + i] = tcb_eh_aperiodica(k) && k->servidor >= 0 ? G_APERIODICA : G_EXEC;
                 k->restante--;          /* consumiu 1 tick de CPU */
             }
             break;

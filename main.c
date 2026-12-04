@@ -40,7 +40,7 @@ static void uso(const char *prog) {
            "                         ou ARQ.so/ARQ.dylib (plugin compilado); pode repetir\n"
            "  --sem-teste            desliga o teste de escalonabilidade: aceita todas as tarefas, mesmo\n"
            "                         acima do limite (para ver sobrecarga e perda de prazo, como no\n"
-           "                         Projeto A); aperiódica e esporádica continuam precisando de servidor\n"
+           "                         Projeto A)\n"
            "  --sem-cor              desliga as cores ANSI\n"
            "  --terminal             usa a interface de texto em vez da janela gráfica\n"
            "  -h, --help             mostra esta ajuda\n\n"

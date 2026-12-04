@@ -58,13 +58,23 @@ roda() { $BIN "$1" --modo completo --texto --sem-cor --sem-teste --saida "$TMP/g
 roda_b() { $BIN "$1" --modo completo --texto --sem-cor --saida "$TMP/g.svg" 2>&1; }
 
 echo "== Avisos"
-# Projeto B: a aperiódica só executa por um servidor; sem nenhum servidor no
-# arquivo ela é impedida de ser escalonada (com aviso) e o resto carrega.
-roda tests/validos/08_com_aperiodica.txt > "$TMP/out"
-grep -q 'tarefa 2 impedida de ser escalonada: é aperiódica e não há nenhum servidor' "$TMP/out" \
-    && ok "aperiódica sem servidor: impedida de ser escalonada, com aviso" \
-    || falha "aperiódica sem servidor deveria ser impedida com aviso"
-grep -q 'T2' "$TMP/out" && falha "aperiódica não deveria aparecer no Gantt" || ok "aperiódica fora do Gantt"
+# Projeto B (resposta do professor): sem nenhum servidor no arquivo, a
+# aperiódica e a esporádica disputam a CPU direto com as periódicas. No RM a
+# esporádica usa o intervalo mínimo como período, a aperiódica com prazo usa
+# o prazo, e a sem prazo fica com a menor prioridade.
+roda_b tests/validos/08_com_aperiodica.txt > "$TMP/out"
+! grep -q 'impedida' "$TMP/out" && grep -q 'CPU0: \[0,2)T1 \[2,3)T2 \[3,4)T3 \[4,8)T2' "$TMP/out" \
+    && ok "sem servidor: a aperiódica 2 (prazo 20) disputa a CPU direto, com o prazo como prioridade" \
+    || falha "aperiódica sem servidor deveria executar direto" "$(grep -E 'impedida|CPU0:' "$TMP/out" | head -2 | cut -c1-120)"
+roda_b tests/validos/29_sem_servidor_disputa_direto.txt > "$TMP/out"
+grep -q 'CPU0: \[0,1)E \[1,2)B \[2,4)T1 \[4,7)A \[7,10)desligada \[10,12)T1 \[12,13)E' "$TMP/out" \
+    && ok "sem servidor (RM): esporádica (intervalo 5), aperiódica com prazo 4, periódica (10) e aperiódica sem prazo por último" \
+    || falha "disputa direta sem servidor" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
+printf 'RM;2;1\nT1;E74C3C;0;5;10;10\nE;1ABC9C;0;4;-5;5;0,5\n' > "$TMP/esp.txt"
+roda_b "$TMP/esp.txt" > "$TMP/out"
+grep -q 'tarefa E impedida de ser escalonada: com ela a utilização seria U = 1.300' "$TMP/out" \
+    && ok "sem servidor: a esporádica entra no teste como periódica (U = 0,5 + 4/5 = 1,3)" \
+    || falha "teste da esporádica sem servidor" "$(grep impedida "$TMP/out" | head -1 | cut -c1-120)"
 # Resposta do professor: prazo 0 na aperiódica = sem deadline (não é erro).
 # Na esporádica, 0 vale como o prazo vazio: o intervalo mínimo.
 roda_b tests/validos/28_prazo_zero_aperiodica_e_esporadica.txt > "$TMP/out"

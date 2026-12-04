@@ -56,11 +56,16 @@
  *  - o id é texto (até 31 bytes, ver id_validar); ids que são inteiros
  *    continuam valendo pelo número ("01" é o mesmo id que "1");
  *  - campo vazio recebe o valor padrão, com aviso (req. 3.2);
- *  - Projeto B: periodo = 0 é tarefa aperiódica; periodo < 0 é esporádica
+ *  - Projeto B:  * Aperiódica e esporádica não aumentam U (quem gasta a CPU por elas é o
+ * servidor, já contado). As esporádicas, que têm intervalo mínimo entre
+ * ocorrências, pedem no pior caso C/|periodo| cada uma: a soma tem que
+ * caber no que os servidores oferecem (soma de C/P dos PS, DS e SS, mais o
+ * tempo livre se houver BS). Sem nenhum servidor, elas disputam a CPU direto
+ * e a esporádica entra no teste como uma periódica (esporadicas_sem_servidor). = 0 é tarefa aperiódica; periodo < 0 é esporádica
  *    (|periodo| = intervalo mínimo, ocorrências em lista_eventos, conferidas
- *    aqui mesmo); id BSxx, PSxx, DSxx ou SSxx é servidor. Uma aperiódica ou
- *    esporádica sem nenhum servidor no arquivo é impedida de ser escalonada
- *    (com aviso), porque só um servidor a executa.
+ *    aqui mesmo); id BSxx, PSxx, DSxx ou SSxx é servidor. Sem nenhum servidor
+ *    no arquivo, a aperiódica e a esporádica disputam a CPU direto com as
+ *    periódicas (resposta do professor; ver sim.c).
  *
  * Fluxo de config_carregar (lá no fim do arquivo):
  *   ler_arquivo -> para cada linha: ler_linha_sistema (1ª linha útil) ou
@@ -1370,10 +1375,11 @@ void config_linha_tarefa(const TarefaCfg *t, char *buf, size_t tam) {
  *     especiais, o "efeito Dhall"). Por isso o simulador continua mostrando
  *     qualquer perda de prazo no Gantt.
  * Aperiódica e esporádica não aumentam U (quem gasta a CPU por elas é o
- * servidor, já contado). Elas precisam de pelo menos um servidor, e as
- * esporádicas, que têm intervalo mínimo entre ocorrências, pedem no pior
- * caso C/|periodo| cada uma: a soma tem que caber no que os servidores
- * oferecem (soma de C/P dos PS, DS e SS, mais o tempo livre se houver BS).
+ * servidor, já contado). As esporádicas, que têm intervalo mínimo entre
+ * ocorrências, pedem no pior caso C/|periodo| cada uma: a soma tem que
+ * caber no que os servidores oferecem (soma de C/P dos PS, DS e SS, mais o
+ * tempo livre se houver BS). Sem nenhum servidor, elas disputam a CPU direto
+ * e a esporádica entra no teste como uma periódica (esporadicas_sem_servidor).
  */
 
 bool g_teste_escalonabilidade = true;
@@ -1500,10 +1506,29 @@ static bool usa_analise_resposta(int alg, int ncpus) {
     return e && str_ieq(e->nome, "RM") && ncpus == 1;
 }
 
+/* Sem nenhum servidor no conjunto (resposta do professor), a aperiódica e a
+ * esporádica disputam a CPU direto com as periódicas (ver sim.c). Aí a
+ * esporádica entra no teste como uma periódica de período |periodo|: o
+ * intervalo mínimo é o pior caso de chegada dela, e é assim que o capítulo
+ * a garante. A aperiódica chega uma vez só, sem taxa de chegada, então não
+ * muda U. Com algum servidor, nada muda: a esporádica é conferida contra a
+ * capacidade dos servidores. Muda o vetor `v` (uma cópia de quem chama). */
+static void esporadicas_sem_servidor(ItemTeste *v, int n) {
+    for (int i = 0; i < n; i++)
+        if (v[i].tipo == TIPO_SERVIDOR) return;
+    for (int i = 0; i < n; i++)
+        if (v[i].tipo == TIPO_ESPORADICA && v[i].periodo < 0) {
+            v[i].tipo = TIPO_PERIODICA;
+            v[i].periodo = -v[i].periodo;
+        }
+}
+
 const char *teste_admitir(const ItemTeste *aceitas, int n, ItemTeste nova, int alg, int ncpus, char *buf, size_t tam) {
     ItemTeste *v = xmalloc((size_t)(n + 1) * sizeof *v);
     if (n) memcpy(v, aceitas, (size_t)n * sizeof *v);
     v[n] = nova;
+    esporadicas_sem_servidor(v, n + 1);
+    nova = v[n];
     ResultadoTeste r;
     teste_calcular(v, n + 1, alg, ncpus, &r);
     long long resp = 0;
@@ -1513,13 +1538,11 @@ const char *teste_admitir(const ItemTeste *aceitas, int n, ItemTeste nova, int a
     free(v);
     const Escalonador *e = sched_obter(alg);
     const char *nome = e ? e->nome : "?";
+    /* Aperiódica: não muda U (executa por um servidor ou, sem nenhum, direto
+     * na CPU com a prioridade dela). Esporádica com servidor: a carga dela
+     * tem de caber no que os servidores oferecem. Sem servidor, a esporádica
+     * já virou periódica acima e passa pelo teste de U, como as outras. */
     if (nova.tipo == TIPO_APERIODICA || nova.tipo == TIPO_ESPORADICA) {
-        /* Sem servidor ela esperaria para sempre: vale mesmo com --sem-teste. */
-        if (r.nservidores == 0) {
-            snprintf(buf, tam, "é %s e não há nenhum servidor (BSxx, PSxx, DSxx ou SSxx) para executá-la "
-                     "(U = %.3f, limite = %.3f, algoritmo %s)", tipo_nome(nova.tipo, nova.srv), r.u, r.limite, nome);
-            return buf;
-        }
         if (g_teste_escalonabilidade && nova.tipo == TIPO_ESPORADICA && r.u_esp > r.banda + FOLGA_TESTE) {
             snprintf(buf, tam, "as esporádicas pediriam, no pior caso, U = %.3f (soma de C/intervalo mínimo), "
                      "mais do que os servidores oferecem: limite = %.3f (soma de C/P dos servidores PS, DS e SS, "
@@ -1563,7 +1586,10 @@ const char *config_admitir_tarefa(const Config *cfg, const TarefaCfg *t, char *b
     return m;
 }
 
-void teste_resumo(const ItemTeste *v, int n, int alg, int ncpus, char *buf, size_t tam) {
+void teste_resumo(const ItemTeste *orig, int n, int alg, int ncpus, char *buf, size_t tam) {
+    ItemTeste *v = xmalloc((size_t)(n ? n : 1) * sizeof *v);
+    if (n) memcpy(v, orig, (size_t)n * sizeof *v);
+    esporadicas_sem_servidor(v, n);
     ResultadoTeste r;
     teste_calcular(v, n, alg, ncpus, &r);
     const char *veredito = "escalonável";
@@ -1582,6 +1608,7 @@ void teste_resumo(const ItemTeste *v, int n, int alg, int ncpus, char *buf, size
                  r.u_esp, r.banda);
     if (!g_teste_escalonabilidade && l > 0 && strlen(buf) + 1 < tam)
         snprintf(buf + strlen(buf), tam - strlen(buf), " (teste desligado com --sem-teste)");
+    free(v);
 }
 
 /* Sugestão de id para um servidor novo: a sigla + (maior número já usado
