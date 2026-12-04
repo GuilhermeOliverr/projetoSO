@@ -369,8 +369,11 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
   ordem), a esporádica é **ignorada com aviso** e o resto do arquivo carrega
   normalmente (decisão da equipe, sugerida pelo professor). Uma ocorrência que não
   é inteiro >= 0 é erro de formato, como um `duracao = abc`.
-- Servidor PS, DS ou SS precisa de `periodo > 0` (é uma tarefa periódica); o BS
-  aceita 0, porque não usa período.
+- Servidor PS, DS ou SS precisa de `periodo > 0` (é uma tarefa periódica); prazo 0
+  ou vazio nele = o período. O BS não tem capacidade nem período (capítulo e
+  resposta do professor): nele duração, período e prazo podem ser 0 ou vazios
+  (`BS1;8E44AD;0;0;0;0`), e só valor negativo é erro. Ex.:
+  `tests/validos/33_bs_sem_capacidade_nem_periodo.txt`.
 
 ### Como os servidores executam (req. 1.1, 2.1 e 2.2; seção 2.8 do capítulo)
 

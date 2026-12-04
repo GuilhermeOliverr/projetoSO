@@ -1174,6 +1174,8 @@ static Entrada *listar_pasta(const char *dir, int *n) {
     struct dirent *e;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;   /* ocultos, "." e ".." */
+        size_t tam = strlen(e->d_name);
+        if (tam >= sizeof v[0].nome) continue;   /* nome maior que o campo: cortado, não daria para abrir */
         char caminho[1300];
         juntar(caminho, sizeof caminho, dir, e->d_name);
         struct stat st;
@@ -1182,7 +1184,7 @@ static Entrada *listar_pasta(const char *dir, int *n) {
             cap *= 2;
             v = xrealloc(v, (size_t)cap * sizeof(Entrada));
         }
-        snprintf(v[*n].nome, sizeof v[*n].nome, "%s", e->d_name);
+        memcpy(v[*n].nome, e->d_name, tam + 1);
         v[*n].rotulo[0] = '\0';
         v[*n].pasta = S_ISDIR(st.st_mode);
         (*n)++;

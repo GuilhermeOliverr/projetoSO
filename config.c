@@ -532,10 +532,16 @@ static void ler_linha_tarefa(Ctx *c, char *s, IdsVistos *vistos) {
         }
     } else ok = false;
 
-    // 4. Validação da duração (> 0)
-    if (campo_int(c, "duracao", f[3], &t.duracao, false, 0)) {
-        if (t.duracao <= 0) {
-            erro_campo(c, "duracao", t.duracao, "a duração deve ser maior que zero");
+    // 4. Validação da duração (> 0). O BS não tem capacidade (seção 2.8.1 do
+    //    capítulo; o professor: "sem capacidade nem período"), então nele a
+    //    duração não é usada e 0 ou vazio também valem: BS1;cor;0;0;0;0 é
+    //    um BS válido, e não pode impedir o arquivo de carregar.
+    bool bs = id_servidor(t.id) == SRV_BS;
+    if (campo_int(c, "duracao", f[3], &t.duracao, bs, 0)) {
+        if (t.duracao < 0 || (t.duracao == 0 && !bs)) {
+            erro_campo(c, "duracao", t.duracao, bs ? "a duração não pode ser negativa (o BS não usa a duração: "
+                                                     "0 ou vazio servem)"
+                                                   : "a duração deve ser maior que zero");
             ok = false;
         }
     } else ok = false;
@@ -545,7 +551,7 @@ static void ler_linha_tarefa(Ctx *c, char *s, IdsVistos *vistos) {
     //    O id decide se é servidor (BSxx, PSxx, DSxx, SSxx), e servidor é
     //    uma tarefa periódica: precisa de período > 0. O BS aceita 0, porque
     //    em background ele não usa período nem capacidade.
-    if (campo_int(c, "periodo", f[4], &t.periodo, false, 0)) {
+    if (campo_int(c, "periodo", f[4], &t.periodo, bs, 0)) {
         t.srv = id_servidor(t.id);
         t.tipo = tarefa_tipo(t.id, t.periodo);
         if (t.srv == SRV_BS && t.periodo < 0) {
@@ -574,14 +580,16 @@ static void ler_linha_tarefa(Ctx *c, char *s, IdsVistos *vistos) {
         else if (t.tipo == TIPO_ESPORADICA)
             msg_add(&cfg->avisos, "%s:%d: campo 'prazo' %s; usando o intervalo mínimo |periodo| (%d) como prazo",
                     c->arq, c->linha, como, t.prazo);
-        else
+        else if (t.srv != SRV_BS)   /* o BS não usa o prazo (o aviso do BS, abaixo, já diz isso) */
             msg_add(&cfg->avisos, "%s:%d: campo 'prazo' %s; usando o período (%d) como prazo",
                     c->arq, c->linha, como, t.prazo);
     } else if (campo_int(c, "prazo", f[5], &t.prazo, false, 0)) {
         /* Prazo 0 (resposta do professor, seção 2.8.2 do capítulo): na
          * aperiódica quer dizer "sem deadline", e ela é atendida em FIFO;
          * na esporádica vale o mesmo que o prazo vazio (o intervalo mínimo,
-         * porque a esporádica sempre tem prazo). Nas outras é erro. */
+         * porque a esporádica sempre tem prazo). No servidor também vale
+         * como vazio (o prazo dele é o fim do período; o BS nem usa). Na
+         * periódica é erro, como no Projeto A. */
         if (t.prazo == 0 && t.tipo == TIPO_APERIODICA) {
             msg_add(&cfg->avisos, "%s:%d: campo 'prazo' = 0; a tarefa aperiódica %s fica sem prazo (não há "
                     "perda de prazo para ela)", c->arq, c->linha, t.id);
@@ -589,6 +597,11 @@ static void ler_linha_tarefa(Ctx *c, char *s, IdsVistos *vistos) {
             t.prazo = prazo_padrao;
             msg_add(&cfg->avisos, "%s:%d: campo 'prazo' = 0; usando o intervalo mínimo |periodo| (%d) como prazo",
                     c->arq, c->linha, t.prazo);
+        } else if (t.prazo == 0 && t.tipo == TIPO_SERVIDOR) {
+            t.prazo = prazo_padrao;
+            if (t.srv != SRV_BS)
+                msg_add(&cfg->avisos, "%s:%d: campo 'prazo' = 0; o servidor %s usa o período (%d) como prazo",
+                        c->arq, c->linha, t.id, t.prazo);
         } else if (t.prazo <= 0) {
             erro_campo(c, "prazo", t.prazo, t.tipo == TIPO_APERIODICA
                                                 ? "o prazo deve ser maior que zero (ou 0 / vazio para sem prazo)"

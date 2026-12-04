@@ -170,6 +170,12 @@ grep -q 'CPU0: \[0,4)T1 \[4,6)A3(BS1) \[6,10)desligada' "$TMP/out" \
     && grep -q 'CPU1: \[0,3)A1(BS1) \[3,5)A2(BS1) \[5,' "$TMP/out" \
     && ok "BS com 2 CPUs: usa todas as CPUs livres, uma aperiódica em cada (A2 e A3 juntas em 4)" \
     || falha "BS em várias CPUs" "$(grep -E 'CPU[01]:' "$TMP/out" | cut -c1-120)"
+roda_b tests/validos/33_bs_sem_capacidade_nem_periodo.txt > "$TMP/out"
+grep -q 'CPU0: \[0,2)T1 \[2,5)A(BS1) \[5,10)desligada' "$TMP/out" \
+    && grep -q "campo 'prazo' = 0; o servidor PS1 usa o período (10) como prazo" "$TMP/out" \
+    && ! grep -q 'erro:' "$TMP/out" \
+    && ok "BS sem capacidade nem período (duração, período e prazo 0) carrega; PS com prazo 0 usa o período" \
+    || falha "BS escrito sem capacidade nem período" "$(grep -E 'erro|CPU0:' "$TMP/out" | head -2 | cut -c1-120)"
 roda_b tests/validos/27_esporadica_intervalo_minimo.txt > "$TMP/out"
 grep -q 'tarefa esporádica E ignorada: as ocorrências 0 e 5 estão a 5 tick(s) uma da outra, menos que o intervalo mínimo' "$TMP/out" \
     && grep -q 'tarefa esporádica F: 3 ocorrência(s)' "$TMP/out" \
