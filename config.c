@@ -573,8 +573,21 @@ static void ler_linha_tarefa(Ctx *c, char *s, IdsVistos *vistos) {
             msg_add(&cfg->avisos, "%s:%d: campo 'prazo' %s; usando o período (%d) como prazo",
                     c->arq, c->linha, como, t.prazo);
     } else if (campo_int(c, "prazo", f[5], &t.prazo, false, 0)) {
-        if (t.prazo <= 0) {
-            erro_campo(c, "prazo", t.prazo, "o prazo deve ser maior que zero");
+        /* Prazo 0 (resposta do professor, seção 2.8.2 do capítulo): na
+         * aperiódica quer dizer "sem deadline", e ela é atendida em FIFO;
+         * na esporádica vale o mesmo que o prazo vazio (o intervalo mínimo,
+         * porque a esporádica sempre tem prazo). Nas outras é erro. */
+        if (t.prazo == 0 && t.tipo == TIPO_APERIODICA) {
+            msg_add(&cfg->avisos, "%s:%d: campo 'prazo' = 0; a tarefa aperiódica %s fica sem prazo (não há "
+                    "perda de prazo para ela)", c->arq, c->linha, t.id);
+        } else if (t.prazo == 0 && t.tipo == TIPO_ESPORADICA) {
+            t.prazo = prazo_padrao;
+            msg_add(&cfg->avisos, "%s:%d: campo 'prazo' = 0; usando o intervalo mínimo |periodo| (%d) como prazo",
+                    c->arq, c->linha, t.prazo);
+        } else if (t.prazo <= 0) {
+            erro_campo(c, "prazo", t.prazo, t.tipo == TIPO_APERIODICA
+                                                ? "o prazo deve ser maior que zero (ou 0 / vazio para sem prazo)"
+                                                : "o prazo deve ser maior que zero");
             ok = false;
         }
     } else ok = false;

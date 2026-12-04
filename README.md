@@ -336,7 +336,9 @@ RM;2;1
 - **Comentário**: linha que começa com `#` e não tem nenhum `;` é ignorada. Com
   `;` ela é lida normalmente: `#1;E74C3C;0;2;10;10` é a tarefa de id `#1`.
 - Campo vazio usa o valor padrão (com aviso). `prazo` vazio ou ausente = período
-  (esporádica: o intervalo mínimo; aperiódica: sem prazo).
+  (esporádica: o intervalo mínimo; aperiódica: sem prazo). `prazo = 0` só vale na
+  aperiódica (sem prazo, como disse o professor) e na esporádica (o intervalo
+  mínimo); na periódica e no servidor é erro.
 - `periodo > 0`: periódica; `periodo = 0`: aperiódica; `periodo < 0`: esporádica,
   com `|periodo|` = intervalo mínimo e as ocorrências em `lista_eventos`. Id
   `BSxx`, `PSxx`, `DSxx` ou `SSxx`: servidor (ver "Projeto B").
@@ -358,7 +360,7 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
 | Linha | Tipo |
 |---|---|
 | `T1;E74C3C;0;2;10;10` | periódica (`periodo > 0`), como no Projeto A |
-| `A;F39C12;5;3;0` | aperiódica (`periodo = 0`, guardado no TCB): chega uma vez, no ingresso; prazo vazio = sem prazo |
+| `A;F39C12;5;3;0` | aperiódica (`periodo = 0`, guardado no TCB): chega uma vez, no ingresso; prazo vazio ou 0 = sem prazo |
 | `E;1ABC9C;0;2;-20;20;0,20,45` | esporádica (`periodo < 0`): intervalo mínimo 20; ocorrências em 0, 20 e 45, relativas ao ingresso (com ingresso 10 elas chegariam em 10, 30 e 55) |
 | `PS1;2ECC71;0;2;10;10` | servidor: `BSxx`, `PSxx`, `DSxx` ou `SSxx` (sem diferenciar maiúsculas); `duracao` = capacidade, `periodo` = período do servidor |
 

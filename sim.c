@@ -1481,10 +1481,17 @@ void edicao_duracao(TCB *k, int v) {
     }
 }
 
+//Valida um novo prazo para a tarefa 'k'. Na aperiódica, 0 quer dizer "sem prazo" (resposta do professor); nas outras o prazo tem de ser > 0.
+const char *valida_prazo(const TCB *k, int v) {
+    if (k->tipo == TIPO_APERIODICA) return v >= 0 ? NULL : "o prazo deve ser >= 0 (0 = sem prazo)";
+    return valida_positivo(v);
+}
+
 //Aplica um novo prazo relativo 'v' na tarefa 'k'. Se a tarefa estiver com uma ativação em andamento (restante > 0), reajusta imediatamente o seu deadline absoluto.
+//Prazo 0 (aperiódica sem prazo): não há deadline, como em iniciar_ativacao.
 void edicao_prazo(TCB *k, int v) {
     k->prazo = v;
-    if (k->restante > 0) k->deadline_abs = k->chegada_atual + v;
+    if (k->restante > 0) k->deadline_abs = v > 0 ? k->chegada_atual + v : -1;
 }
 
 //Aplica um novo instante de ingresso inicial 'v' na tarefa 'k'. Esta função só deve ser chamada para tarefas que ainda não ingressaram no sistema.

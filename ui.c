@@ -102,6 +102,7 @@ static bool pedir_cor(unsigned sugerida, unsigned *out) {
  * adaptadores só encaixam cada uma no formato Validador. */
 static const char *val_positivo(int v, const void *ctx) { (void)ctx; return valida_positivo(v); }
 static const char *val_periodo(int v, const void *ctx) { (void)ctx; return valida_periodo(v); }
+static const char *val_prazo(int v, const void *ctx) { return valida_prazo((const TCB *)ctx, v); }
 static const char *val_min(int v, const void *ctx) { return valida_ingresso(v, *(const int *)ctx); }
 
 static const char *val_quantum(int v, const void *ctx) { (void)ctx; return config_validar_quantum(v); }
@@ -251,15 +252,15 @@ static const char *val_periodo_servidor(int v, const void *ctx) {
  * arquivo. Mostra o valor atual entre colchetes (ou "sem prazo"). */
 static bool pedir_prazo_aperiodica(int atual, int *out) {
     char buf[64], prompt[128];
-    snprintf(prompt, sizeof prompt, "  prazo (- = sem prazo) [%s]: ", atual > 0 ? "" : "sem prazo");
-    if (atual > 0) snprintf(prompt, sizeof prompt, "  prazo (- = sem prazo) [%d]: ", atual);
+    snprintf(prompt, sizeof prompt, "  prazo (0 ou - = sem prazo) [%s]: ", atual > 0 ? "" : "sem prazo");
+    if (atual > 0) snprintf(prompt, sizeof prompt, "  prazo (0 ou - = sem prazo) [%d]: ", atual);
     for (;;) {
         if (!ler_linha(prompt, buf, sizeof buf)) return false;
         if (!*buf) { *out = atual > 0 ? atual : 0; return true; }
         if (!strcmp(buf, "-")) { *out = 0; return true; }
         int v;
-        if (parse_int(buf, &v) == 0 && v > 0) { *out = v; return true; }
-        ui_erro("'%s': o prazo deve ser um inteiro maior que zero, ou - para sem prazo", buf);
+        if (parse_int(buf, &v) == 0 && v >= 0) { *out = v; return true; }   /* 0 = sem prazo */
+        ui_erro("'%s': o prazo deve ser um inteiro maior que zero, ou 0 / - para sem prazo", buf);
     }
 }
 
@@ -969,7 +970,8 @@ static void editar_tarefa(Simulador *s, int i, char *msg, size_t tam) {
         break;
     }
     case 4:
-        if (!pedir_int("prazo", k->prazo, &v, val_positivo, NULL)) return;
+        if (!pedir_int(k->tipo == TIPO_APERIODICA ? "prazo (0 = sem prazo)" : "prazo", k->prazo, &v, val_prazo, k))
+            return;
         sim_preparar_edicao(s);
         edicao_prazo(k, v);
         fmsg(msg, tam, "Prazo da tarefa %s = %d%s.", k->id, v,

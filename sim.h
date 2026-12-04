@@ -173,6 +173,8 @@ void edicao_periodo(TCB *k, int v);  // Atualiza o período no TCB 'k' para 'v' 
 
 const char *valida_periodo_editavel(const TCB *k);  // Projeto B: NULL se o período da tarefa pode ser editado (periódica e servidor), ou o motivo (aperiódica, esporádica)
 
+const char *valida_prazo(const TCB *k, int v);  // Novo prazo da tarefa 'k': > 0; na aperiódica também 0 (= sem prazo, resposta do professor)
+
 void edicao_duracao(TCB *k, int v);  // Muda a duração (no servidor, a capacidade cheia; a que resta não passa dela)
 
 void edicao_prazo(TCB *k, int v);  // Altera o prazo relativo para 'v' e ajusta imediatamente o deadline absoluto (deadline_abs) da ativação atual

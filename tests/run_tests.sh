@@ -65,6 +65,14 @@ grep -q 'tarefa 2 impedida de ser escalonada: é aperiódica e não há nenhum s
     && ok "aperiódica sem servidor: impedida de ser escalonada, com aviso" \
     || falha "aperiódica sem servidor deveria ser impedida com aviso"
 grep -q 'T2' "$TMP/out" && falha "aperiódica não deveria aparecer no Gantt" || ok "aperiódica fora do Gantt"
+# Resposta do professor: prazo 0 na aperiódica = sem deadline (não é erro).
+# Na esporádica, 0 vale como o prazo vazio: o intervalo mínimo.
+roda_b tests/validos/28_prazo_zero_aperiodica_e_esporadica.txt > "$TMP/out"
+grep -q "campo 'prazo' = 0; a tarefa aperiódica A fica sem prazo" "$TMP/out" \
+    && grep -q "campo 'prazo' = 0; usando o intervalo mínimo |periodo| (10) como prazo" "$TMP/out" \
+    && grep -q 't=6 A término' "$TMP/out" \
+    && ok "prazo 0: aperiódica sem prazo e esporádica com o intervalo mínimo; o arquivo carrega" \
+    || falha "prazo 0 na aperiódica/esporádica" "$(grep -E 'prazo|erro' "$TMP/out" | head -3)"
 
 echo "== Teste de escalonabilidade antes de aceitar a tarefa (parte B, req. 3)"
 # Figura 2.6 com RM: U = 0,5 + 0,5 = 1,0 passa do limite de Liu & Layland

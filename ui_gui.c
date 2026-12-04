@@ -874,8 +874,8 @@ static const char *val_tarefa(Campo *c, int n, void *ctx, int *ce) {
     /* prazo: vazio na aperiódica = sem prazo */
     char pz[64];
     snprintf(pz, sizeof pz, "%.63s", c[CT_PRAZO].valor);
-    if (k->tipo == TIPO_APERIODICA && !*str_trim(pz)) {
-        t->prazo = 0;
+    if (k->tipo == TIPO_APERIODICA && (!*str_trim(pz) || !strcmp(pz, "0"))) {
+        t->prazo = 0;   /* vazio ou 0: aperiódica sem prazo (resposta do professor) */
     } else {
         if ((m = campo_int(&c[CT_PRAZO], &t->prazo))) { *ce = CT_PRAZO; return m; }
         /* Se o prazo acompanhava o período (prazo implícito) e o usuário só
@@ -2029,6 +2029,7 @@ static const char *val_edicao(Campo *c, int n, void *ctx, int *ce) {
             else if (i == E_INGRESSO) m = valida_ingresso(k->v[i], k->t);
             else if (i == E_RESTANTE && tcb_eh_servidor(k->k))   /* no servidor: a capacidade que resta, de 0 a C */
                 m = k->v[i] >= 0 && k->v[i] <= k->v[E_DURACAO] ? NULL : "precisa estar entre 0 e a capacidade cheia";
+            else if (i == E_PRAZO) m = valida_prazo(k->k, k->v[i]);   /* aperiódica: 0 = sem prazo */
             else m = valida_positivo(k->v[i]);
             m = com_rotulo(&c[i], m);
         }
