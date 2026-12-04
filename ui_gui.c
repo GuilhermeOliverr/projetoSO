@@ -1836,7 +1836,7 @@ static void linhas_tick(const Sessao *z, const Simulador *vis, Linhas *L) {
             snprintf(extra, sizeof extra, " %s", srot);
         }
         lin_add(L, ev->tipo == EV_PRAZO_PERDIDO ? C_ERRO : C_TEXTO, ev->tipo == EV_PRAZO_PERDIDO,
-                "  instante %d: %s %s%s%s", ev->instante, rot, evento_nome(ev->tipo), extra,
+                "  instante %d: %s %s%s%s", ev->instante, rot, evento_nome_tarefa(&e->tarefas[ev->tarefa], ev->tipo), extra,
                 ev->tipo == EV_PRAZO_PERDIDO ? "!" : "");
     }
     if (!algum) lin_add(L, C_FRACO, false, "Nenhum evento neste tick.");

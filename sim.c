@@ -138,6 +138,18 @@ const char *evento_nome(TipoEvento t) {
     }
 }
 
+/* Nome do evento para as listas de texto (painel do tick no terminal e na
+ * janela, lista do modo completo). Na linha de um servidor, EV_CHEGADA só
+ * acontece uma vez: é a ENTRADA dele no sistema (os períodos seguintes são
+ * recargas, ver chegada_servidor). Ela leva o mesmo nome do losango do Gantt
+ * porque o professor pediu, no atendimento do Projeto B, uma sinalização na
+ * entrada de cada servidor: assim ela aparece igual no gráfico e no texto,
+ * e não se confunde com a chegada de uma tarefa comum. */
+const char *evento_nome_tarefa(const TCB *k, TipoEvento t) {
+    if (t == EV_CHEGADA && tcb_eh_servidor(k)) return "entrada do servidor";
+    return evento_nome(t);
+}
+
 /* Monta o TCB inicial de uma tarefa a partir do que veio da configuração.
  * O memset zera TUDO primeiro (contadores, bits de perda, estatísticas), e
  * depois só preenchemos o que não é zero. */

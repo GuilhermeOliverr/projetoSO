@@ -97,6 +97,7 @@ typedef struct {
 } Simulador;
 
 const char *evento_nome(TipoEvento t);    // Retorna o nome em texto descritivo do tipo de evento 't' (usado em logs e legendas)
+const char *evento_nome_tarefa(const TCB *k, TipoEvento t);    // Como evento_nome, para um evento da tarefa 'k': a chegada de um servidor é a "entrada do servidor" (o losango do Gantt)
 
 void sim_iniciar(Simulador *s, const Config *cfg, bool historico, uint64_t semente);    // Inicializa o simulador 's' a partir das configurações 'cfg', aloca estruturas e grava o tick 0
 void sim_liberar(Simulador *s);    // Libera toda a memória dinâmica alocada pelo simulador (snapshots, eventos, rastro do Gantt)

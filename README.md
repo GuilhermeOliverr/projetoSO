@@ -287,7 +287,9 @@ fazem sentido são recusadas com o motivo.
 - Projeto B: **servidor executando** = cor do servidor com listras diagonais (no
   terminal, `▒`); **aperiódica/esporádica executando** (por um servidor) = cor
   dela com borda grossa tracejada (no terminal, o nº da CPU sublinhado);
-  **entrada do servidor** no sistema = losango (◆); **recarga** da capacidade =
+  **entrada do servidor** no sistema = losango (◆; nas listas de eventos do
+  passo a passo, da janela e do modo completo ela aparece como "entrada do
+  servidor", e não como "chegada"); **recarga** da capacidade =
   círculo verde com `+`; **entrou no servidor** = triângulo azul (`»` no
   terminal); **capacidade descartada** pelo PS = círculo cinza com `−` (`∅`). A
   linha da CPU mostra a tarefa e o servidor: `C(PS1)`. A legenda ganha esses

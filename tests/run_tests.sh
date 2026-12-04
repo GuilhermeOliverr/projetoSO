@@ -153,6 +153,14 @@ grep -q '\[30,31)W(PS1)' "$TMP/out" && grep -q '\[35,36)W(PS1)' "$TMP/out" && gr
 grep -q 'class="listras"' "$TMP/g.svg" && grep -q 'class="aper"' "$TMP/g.svg" && grep -q 'class="srv-entrada"' "$TMP/g.svg" \
     && ok "SVG: servidor listrado, aperiódica com borda tracejada e entrada do servidor marcada" \
     || falha "desenho dos servidores no SVG"
+# Atendimento com o professor: sinalizar a entrada de cada servidor. Além do
+# losango no Gantt, as listas de eventos dizem "entrada do servidor" (e não
+# "chegada", que é de tarefa comum): no modo completo e no passo a passo.
+grep -q 't=0 PS1 entrada do servidor' "$TMP/out" && grep -q 't=0 BS1 entrada do servidor' "$TMP/out" \
+    && printf '\nq\n' | $BIN exemplos/servidores_varios.txt --modo passo --sem-cor 2>&1 \
+        | grep -q '\[t=0\] PS1 entrada do servidor' \
+    && ok "entrada do servidor também nas listas de eventos (modo completo e passo a passo)" \
+    || falha "entrada do servidor nas listas de eventos" "$(grep 'entrada do servidor' "$TMP/out" | head -2 | tr '\n' ' ')"
 roda_b tests/validos/30_fila_do_servidor_por_prazo.txt > "$TMP/out"
 grep -q 'CPU0: \[0,2)A2(PS1) \[2,4)desligada \[4,6)A1(PS1) \[6,8)desligada \[8,9)A0(PS1)' "$TMP/out" \
     && grep -q 'Nenhum prazo perdido' "$TMP/out" \

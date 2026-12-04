@@ -882,7 +882,7 @@ static void resumo_tick(const Simulador *s) {
         if (!algum) printf("Eventos:");
         algum = true;
         id_rotulo(e->tarefas[ev->tarefa].id, todos_inteiros, rot, sizeof rot);
-        printf("  [t=%d] %s %s", ev->instante, rot, evento_nome(ev->tipo));
+        printf("  [t=%d] %s %s", ev->instante, rot, evento_nome_tarefa(&e->tarefas[ev->tarefa], ev->tipo));
         if (ev->tipo == EV_PRAZO_PERDIDO) printf("!");
         /* eventos dos servidores (Projeto B): quanto recarregou/perdeu, em qual servidor entrou */
         if (ev->tipo == EV_RECARGA || ev->tipo == EV_DESCARTE) printf(" (%d)", ev->aux);

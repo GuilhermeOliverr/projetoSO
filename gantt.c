@@ -988,14 +988,19 @@ void gantt_texto(const Simulador *s) {
     printf("Eventos:\n");
     for (int i = 0; i < s->nev; i++) {
         const Evento *v = &s->ev[i];
-        if (v->tipo == EV_PREEMPCAO || v->tipo == EV_FIM_QUANTUM || v->tipo == EV_CHEGADA || v->tipo == EV_FIM_ATIVACAO) continue;
+        /* As chegadas comuns ficam de fora (já estão no Gantt e encheriam a
+         * lista); a de um servidor fica, porque é a entrada dele no sistema
+         * (sinalização pedida pelo professor, ver evento_nome_tarefa). */
+        if (v->tipo == EV_PREEMPCAO || v->tipo == EV_FIM_QUANTUM || v->tipo == EV_FIM_ATIVACAO ||
+            (v->tipo == EV_CHEGADA && !tcb_eh_servidor(&e->tarefas[v->tarefa])))
+            continue;
         id_rotulo(e->tarefas[v->tarefa].id, todos_inteiros, rot, sizeof rot);
         /* Eventos dos servidores (Projeto B) dizem o dado extra (aux). */
         if (v->tipo == EV_RECARGA || v->tipo == EV_DESCARTE) {
             printf("  t=%d %s %s (%d tick(s))\n", v->instante, rot, evento_nome(v->tipo), v->aux);
             continue;
         }
-        printf("  t=%d %s %s", v->instante, rot, evento_nome(v->tipo));
+        printf("  t=%d %s %s", v->instante, rot, evento_nome_tarefa(&e->tarefas[v->tarefa], v->tipo));
         if (v->tipo == EV_ATENDIMENTO && v->aux >= 0) {
             id_rotulo(e->tarefas[v->aux].id, todos_inteiros, rot, sizeof rot);
             printf(" %s", rot);
