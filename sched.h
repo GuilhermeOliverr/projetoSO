@@ -134,7 +134,6 @@ typedef struct {
     const int *ocorrencias;    // esporádica: instantes de cada ocorrência, relativos ao ingresso (dados imutáveis da configuração, como `eventos`)
     int total_ativacoes;       // quantas ativações a tarefa tem: periódica 10, aperiódica 1, esporádica = nº de ocorrências (servidor: não usa)
     int servidor;              // aperiódica/esporádica: índice do servidor que está com ela (-1 = na fila ou sem ativação pendente)
-    int atendendo;             // servidor: índice da aperiódica/esporádica que ele está executando (-1 = nenhuma)
     int capacidade;            // servidor PS/DS/SS: quanto da capacidade ainda resta (BS não tem capacidade)
     int ss_inicio;             // SS: instante em que começou o intervalo ativo atual (-1 = inativo)
     int ss_consumido;          // SS: capacidade consumida no intervalo ativo atual (é o que vai ser recarregado)

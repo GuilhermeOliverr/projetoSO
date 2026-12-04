@@ -1,0 +1,9 @@
+# BS com 2 CPUs: ele usa todas as CPUs que as periodicas deixam livres, uma aperiodica em cada
+# T1 ocupa a CPU0 de 0 a 4. Na CPU1 o BS1 executa A1 (0 a 3) e depois A2 (3 a 5)
+# Em 4 a CPU0 fica livre e o BS1 executa A3 nela ao mesmo tempo que A2 na CPU1
+RM;2;2
+T1;2ECC71;0;4;10;10;
+BS1;8E44AD;0;1;0
+A1;E74C3C;0;3;0;0;
+A2;3498DB;0;2;0;0;
+A3;F39C12;1;2;0;0;

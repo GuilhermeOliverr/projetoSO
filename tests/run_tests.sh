@@ -158,6 +158,18 @@ grep -q 'CPU0: \[0,2)A2(PS1) \[2,4)desligada \[4,6)A1(PS1) \[6,8)desligada \[8,9
     && grep -q 'Nenhum prazo perdido' "$TMP/out" \
     && ok "fila do servidor: A2 (deadline 3) antes de A1 (deadline 20), e A0 (sem prazo) por último" \
     || falha "ordem da fila do servidor pelo prazo" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
+roda_b tests/validos/31_capacidade_global_em_2_cpus.txt > "$TMP/out"
+grep -q 'CPU0: \[0,1)T1 \[1,5)desligada \[5,8)A1(SS1) \[8,15)desligada \[15,16)A2(SS1)' "$TMP/out" \
+    && grep -q 'CPU1: \[0,5)desligada \[5,7)A2(SS1) \[7,' "$TMP/out" \
+    && grep -q 't=15 SS1 recarga da capacidade (5 tick(s))' "$TMP/out" \
+    && grep -q 't=16 A2 término' "$TMP/out" \
+    && ok "capacidade global: o SS1 (5) executa A1 e A2 em 2 CPUs; em 7 sobra 1 e só A1 executa; A2 espera a recarga em 15" \
+    || falha "capacidade global do servidor em 2 CPUs" "$(grep -E 'CPU[01]:' "$TMP/out" | cut -c1-120)"
+roda_b tests/validos/32_bs_em_2_cpus.txt > "$TMP/out"
+grep -q 'CPU0: \[0,4)T1 \[4,6)A3(BS1) \[6,10)desligada' "$TMP/out" \
+    && grep -q 'CPU1: \[0,3)A1(BS1) \[3,5)A2(BS1) \[5,' "$TMP/out" \
+    && ok "BS com 2 CPUs: usa todas as CPUs livres, uma aperiódica em cada (A2 e A3 juntas em 4)" \
+    || falha "BS em várias CPUs" "$(grep -E 'CPU[01]:' "$TMP/out" | cut -c1-120)"
 roda_b tests/validos/27_esporadica_intervalo_minimo.txt > "$TMP/out"
 grep -q 'tarefa esporádica E ignorada: as ocorrências 0 e 5 estão a 5 tick(s) uma da outra, menos que o intervalo mínimo' "$TMP/out" \
     && grep -q 'tarefa esporádica F: 3 ocorrência(s)' "$TMP/out" \

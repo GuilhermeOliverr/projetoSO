@@ -86,7 +86,8 @@ typedef struct {
     int nsnaps, capsnaps;     // Quantidade atual de snapshots gravados e capacidade alocada de memória da pilha 
     int largura;     // Quantidade de colunas (ticks) alocadas no buffer do rastro gráfico do Gantt 
     unsigned char *cel;     // Matriz achatada 2D guardando o estado de cada célula (tarefa x tick) para o Gantt 
-    signed char *cpu;     // Matriz achatada 2D guardando qual CPU executou cada tarefa em cada tick (-1 se nenhuma) 
+    signed char *cpu;     // Matriz achatada 2D guardando qual CPU executou cada tarefa em cada tick (-1 se nenhuma)
+    short *srv;     // Matriz achatada 2D: na célula de uma aperiódica executada por um servidor, o índice do servidor (-1 se nenhum); um servidor pode usar várias CPUs no mesmo tick
     unsigned char *ncpus_col;     // Vetor guardando a quantidade de CPUs existentes em cada tick (suporta edições dinâmicas) 
     int ncols, capcols;     // Quantidade de colunas (ticks) utilizadas e capacidade alocada das matrizes do rastro 
     Evento *ev;     // Vetor dinâmico com o histórico de todos os eventos registrados durante a simulação 
@@ -118,11 +119,14 @@ void tcb_iniciar(TCB *k, const TarefaCfg *t);    // Inicializa a estrutura TCB '
 CelulaGantt sim_celula(const Simulador *s, int tick, int tarefa);    // Consulta e retorna o estado visual da célula (Vazio, Pronta, Executando, Suspensa) no Gantt
 int sim_cpu_celula(const Simulador *s, int tick, int tarefa);    // Consulta e retorna o índice da CPU em que a 'tarefa' executou no 'tick' (-1 se nenhuma)
 
-// Quem ocupou a CPU 'c' no 'tick' (-1 = desligada). Quando um servidor executa uma aperiódica, os dois usam a mesma CPU: devolve a aperiódica (é o trabalho feito)
+// Quem ocupou a CPU 'c' no 'tick' (-1 = desligada). Quando um servidor executa uma aperiódica, devolve a aperiódica (é o trabalho feito)
 int sim_ocupante_cpu(const Simulador *s, int tick, int c);
 
-// O servidor que estava executando na CPU 'c' no 'tick' (-1 se nenhum)
+// O servidor da aperiódica que executou na CPU 'c' no 'tick' (-1 se nenhum). Um servidor pode usar várias CPUs no mesmo tick
 int sim_servidor_cpu(const Simulador *s, int tick, int c);
+
+// Escreve em 'buf' os ids das aperiódicas que estão com o servidor 'sv', separados por vírgula: as que executam agora (executando = true) ou as que esperam por ele (false). Devolve quantas
+int sim_aperiodicas_servidor(const Estado *e, int sv, bool executando, char *buf, size_t tam);
 
 int sim_indice(const Estado *e, const char *id);    // Busca o índice da tarefa no vetor de TCBs a partir do seu 'id' (id_iguais); retorna o ÍNDICE, ou -1 se não encontrar
 

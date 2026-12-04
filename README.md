@@ -387,22 +387,37 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
   aperiódica com prazo, com período = prazo (no RM é o Deadline Monotonic); a sem
   prazo, com período e deadline infinitos (menor prioridade no RM e no EDF). Ex.:
   `tests/validos/29_sem_servidor_disputa_direto.txt`.
-- O servidor é uma tarefa periódica comum para o escalonador: prioridade do
-  algoritmo (RM: período; EDF: chegada do período + prazo; no SS, a chegada é o
-  início do intervalo ativo) e o mesmo desempate do req. 4.3. Ele só disputa a CPU
-  quando **tem capacidade e tem o que executar**.
-- O servidor que ganha a CPU tira a primeira tarefa da fila e fica com ela: ela
-  fica **inacessível para os outros servidores** (req. 2.2), mesmo enquanto ele é
-  preemptado e **mesmo quando a capacidade dele acaba**: aí ela espera a recarga
-  desse servidor (resposta do professor: a aperiódica "continua presa a ele até
-  terminar"). Ex.: `exemplos/servidores_varios.txt`, X fica com o DS1 e termina
+- O servidor é uma tarefa periódica para o escalonador: prioridade do algoritmo
+  (RM: período; EDF: chegada do período + prazo; no SS, a chegada é o início do
+  intervalo ativo) e o mesmo desempate do req. 4.3. Ele só executa quando **tem
+  capacidade e tem o que executar**.
+- A **capacidade é global por servidor** e pode ser gasta em **várias CPUs ao mesmo
+  tempo** (resposta do professor: "uma capacidade global que pode ser consumida em
+  uma ou mais CPUs", e "o mesmo vale para qualquer servidor"). Cada CPU executa uma
+  tarefa só, então um servidor com capacidade c executa até c tarefas no mesmo
+  tick, cada uma numa CPU, e **cada CPU-tick gasta 1 da capacidade**. Como o
+  simulador usa 1 tick = 1 unidade de tempo, é assim que a execução nunca passa da
+  capacidade: se sobra 1, só a primeira tarefa do servidor executa naquele tick
+  (a solução que o professor pediu para quem não usa meio tick).
+- Para isso, quem disputa a CPU não é o servidor, e sim cada tarefa que ele vai
+  executar no tick, **com a prioridade dele**: primeiro as que já estão com ele,
+  depois as próximas da fila, até a capacidade. A que ganha uma CPU fica com o
+  servidor: ela fica **inacessível para os outros servidores** (req. 2.2), mesmo
+  quando perde a CPU e **mesmo quando a capacidade dele acaba**: aí ela espera a
+  recarga desse servidor (resposta do professor: a aperiódica "continua presa a ele
+  até terminar"). Ex.: `exemplos/servidores_varios.txt`, X fica com o DS1 e termina
   depois da recarga dele, e W fica com o PS1 até terminar.
-- Cada tick de execução gasta 1 da capacidade do servidor e 1 do restante da
-  tarefa.
+- Ex. do professor (`tests/validos/31_capacidade_global_em_2_cpus.txt`): SS1 com
+  capacidade 5 e período 10, A1 e A2 (duração 3) chegam em 5, 2 CPUs. Em 5 e 6 as
+  duas executam juntas (gastam 4); em 7 sobra 1 e só A1 executa (termina em 8); A2
+  espera a recarga em 15 (início do intervalo 5 + período 10) e termina em 16.
+- No Gantt, a linha do servidor marca os ticks em que ele executou (em uma ou mais
+  CPUs), a linha de cada tarefa mostra a execução dela e a linha de cada CPU mostra
+  a tarefa e o servidor, como `A2(SS1)`.
 
 | Servidor | Capacidade |
 |---|---|
-| **BS** (Background) | não tem: só pega uma CPU que sobrou depois de todas as periódicas e dos outros servidores, então nunca atrasa ninguém |
+| **BS** (Background) | não tem: usa as CPUs que sobraram depois de todas as periódicas e dos outros servidores, uma tarefa em cada, então nunca atrasa ninguém (`tests/validos/32_bs_em_2_cpus.txt`) |
 | **PS** (Polling) | volta cheia no início de cada período; se não há tarefa pendente, o PS **perde** o que sobrou até o próximo período (figura 2.15) |
 | **DS** (Deferrable) | volta cheia no início de cada período e é **guardada** enquanto não há pendência (figura 2.16) |
 | **SS** (Sporadic) | volta só o que foi consumido, no instante **RT = início do intervalo ativo + período** (figura 2.17). O intervalo ativo começa quando o SS fica pronto (tem capacidade e há tarefa para ele) e termina quando ele deixa de estar pronto |

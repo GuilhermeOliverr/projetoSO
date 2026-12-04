@@ -1852,9 +1852,13 @@ static void linhas_tarefa(const Sessao *z, int i, Linhas *L) {
     lin_add(L, C_TEXTO, false, "Estado: %s", estado_descricao(k));
     const Estado *e = &z->s.atual;
     if (tcb_eh_servidor(k)) {
-        /* servidor: capacidade, a aperiódica que ele executa e as recargas */
+        /* servidor: capacidade, as aperiódicas que estão com ele e as recargas */
+        char lista[256];
         if (k->srv != SRV_BS) lin_add(L, C_TEXTO, false, "Capacidade: %d de %d tick(s)", k->capacidade, k->duracao);
-        if (k->atendendo >= 0) lin_add(L, C_TEXTO, false, "Executando a aperiódica: %s", e->tarefas[k->atendendo].id);
+        if (sim_aperiodicas_servidor(e, i, true, lista, sizeof lista) > 0)
+            lin_add(L, C_TEXTO, false, "Executando: %s", lista);
+        if (sim_aperiodicas_servidor(e, i, false, lista, sizeof lista) > 0)
+            lin_add(L, C_TEXTO, false, "Com ele, esperando a vez: %s", lista);
         if (k->estado != T_TERMINADA && k->liberadas > 0 && (k->srv == SRV_PS || k->srv == SRV_DS))
             lin_add(L, C_TEXTO, false, "Próxima recarga (início do período): instante %d", k->proxima_chegada);
         if (k->srv == SRV_SS && k->ss_inicio >= 0)

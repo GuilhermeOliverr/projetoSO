@@ -166,7 +166,6 @@ void tcb_iniciar(TCB *k, const TarefaCfg *t) {
     k->total_ativacoes = t->tipo == TIPO_APERIODICA ? 1 : t->tipo == TIPO_ESPORADICA ? t->nocorr : MAX_ATIVACOES;
     if (t->tipo == TIPO_ESPORADICA && t->nocorr > 0) k->proxima_chegada = t->ingresso + t->ocorrencias[0];
     k->servidor = -1;              /* -1 = nenhum servidor está com ela       */
-    k->atendendo = -1;             /* -1 = o servidor não executa ninguém     */
     k->ss_inicio = -1;             /* -1 = SS fora de intervalo ativo         */
 }
 
@@ -212,6 +211,7 @@ void sim_liberar(Simulador *s) {
     free(s->snaps);
     free(s->cel);
     free(s->cpu);
+    free(s->srv);
     free(s->ncpus_col);
     free(s->ev);
     memset(s, 0, sizeof *s);
@@ -242,26 +242,42 @@ static void iniciar_ativacao(TCB *k, int agora) {
  * Projeto B: tarefas aperiódicas e esporádicas executadas por servidores
  * (seção 2.8 do capítulo "Escalonamento de Tempo Real").
  *
- * Como encaixa no tick sem mexer no que já existia:
- *   - havendo algum servidor, a aperiódica/esporádica não é candidata no
- *     escalonador (sem nenhum, ela disputa a CPU direto: ver ha_servidor). Quando chega,
- *     ela entra na FILA DE APERIÓDICAS, que é global: as que têm prazo pelo
- *     deadline (EDF), as sem prazo em FIFO, como no capítulo (ver cmp_fila);
- *   - o servidor é uma tarefa periódica como as outras: disputa a CPU com a
- *     prioridade que o algoritmo der (RM: o período; EDF: chegada_atual +
- *     prazo) e com a mesma cadeia de desempate (req. 4.3). Só que ele só
- *     disputa quando TEM capacidade E TEM o que executar;
- *   - quando um servidor ganha a CPU sem estar com nenhuma aperiódica, ele
- *     tira a primeira da fila e fica com ela: ela passa a ser inacessível
- *     para os outros servidores (req. 2.2 da parte B), mesmo enquanto ele é
- *     preemptado e mesmo quando a capacidade dele acaba (aí ela espera a
- *     recarga dele: resposta do professor). Ele só a larga quando ela termina
- *     a ativação, ou se um dos dois for suspenso/encerrado pelo usuário;
- *   - executar 1 tick do servidor gasta 1 da capacidade dele e 1 do
- *     `restante` da aperiódica. No Gantt as duas linhas mostram a execução,
- *     cada uma com o seu desenho (req. 4 da parte B);
- *   - o BS fica de fora da disputa: depois que todos escolheram, ele pega uma
- *     CPU que tenha sobrado. Por isso ele nunca atrasa ninguém.
+ * Como encaixa no tick:
+ *   - sem nenhum servidor no sistema, a aperiódica/esporádica disputa a CPU
+ *     direto com as periódicas (ver ha_servidor e prioridade_candidata);
+ *   - havendo servidor, quando ela chega entra na FILA DE APERIÓDICAS, que é
+ *     global: as que têm prazo pelo deadline (EDF), as sem prazo em FIFO,
+ *     como no capítulo (ver cmp_fila);
+ *   - o servidor é uma tarefa periódica: a prioridade dele é a que o
+ *     algoritmo der (RM: o período; EDF: chegada_atual + prazo), com a mesma
+ *     cadeia de desempate (req. 4.3);
+ *   - a CAPACIDADE é global por servidor e pode ser gasta em várias CPUs ao
+ *     mesmo tempo (respostas do professor: "o SS é global, logo, uma
+ *     capacidade global que pode ser consumida em uma ou mais CPUs" e "o
+ *     mesmo vale para qualquer servidor"). Cada CPU executa uma tarefa só:
+ *     um servidor com capacidade c executa até c aperiódicas no mesmo tick,
+ *     cada uma numa CPU, e cada CPU-tick gasta 1 da capacidade. Como o
+ *     relógio é discreto (1 tick = 1 unidade de tempo), é assim que a
+ *     execução nunca passa da capacidade: com 1 sobrando, só a primeira da
+ *     fila do servidor executa (escolha da equipe, aceita pelo professor);
+ *   - por isso quem disputa a CPU não é o servidor, e sim cada aperiódica que
+ *     ele vai executar neste tick (um "trabalhador"), com a prioridade DO
+ *     SERVIDOR. Os trabalhadores são as aperiódicas que já estão com ele e,
+ *     se sobrar capacidade, as próximas da fila (preparar_servidores);
+ *   - a aperiódica que ganha uma CPU por um servidor fica com ele: passa a
+ *     ser inacessível para os outros servidores (req. 2.2 da parte B), mesmo
+ *     quando perde a CPU e mesmo quando a capacidade dele acaba (aí ela
+ *     espera a recarga dele: resposta do professor). Ela só é solta quando
+ *     termina a ativação, ou se ela ou o servidor for suspenso/encerrado pelo
+ *     usuário;
+ *   - executar 1 tick gasta 1 do `restante` da aperiódica e 1 da capacidade
+ *     do servidor. No Gantt a linha do servidor mostra que ele executou (em
+ *     pelo menos uma CPU) e a da aperiódica mostra a execução dela, cada uma
+ *     com o seu desenho (req. 4 da parte B); a linha de cada CPU mostra a
+ *     aperiódica e o servidor dela;
+ *   - o BS fica de fora da disputa: depois que todos escolheram, ele usa as
+ *     CPUs que sobraram, uma aperiódica em cada. Por isso nunca atrasa
+ *     ninguém.
  *
  * O que muda de um servidor para outro é só COMO a capacidade volta:
  *   PS e DS: volta cheia no início de cada período (no passo 1);
@@ -297,15 +313,31 @@ static int cmp_fila(const TCB *a, const TCB *b) {
     return id_comparar(a->id, b->id);
 }
 
-/* Índice da primeira da fila (-1 = fila vazia). Varredura simples: são
- * poucas tarefas, e assim não há uma fila guardada para copiar em cada
- * snapshot (a ordem sai de chegada_atual, que já está no TCB). */
-static int primeira_da_fila(const Estado *e) {
-    int melhor = -1;
-    for (int i = 0; i < e->n; i++)
-        if (aperiodica_livre(&e->tarefas[i]) && (melhor < 0 || cmp_fila(&e->tarefas[i], &e->tarefas[melhor]) < 0))
-            melhor = i;
-    return melhor;
+/* Ordena os índices `v` (aperiódicas) pela ordem da fila (cmp_fila).
+ * Ordenação por inserção: são poucas tarefas, e assim não há uma fila
+ * guardada para copiar em cada snapshot (a ordem sai do TCB). */
+static void ordenar_pela_fila(const Estado *e, int *v, int n) {
+    for (int j = 1; j < n; j++) {
+        int x = v[j], p = j;
+        while (p > 0 && cmp_fila(&e->tarefas[x], &e->tarefas[v[p - 1]]) < 0) {
+            v[p] = v[p - 1];
+            p--;
+        }
+        v[p] = x;
+    }
+}
+
+/* As aperiódicas que estão com o servidor `sv` (se `sv` < 0: as livres, que
+ * estão na fila), na ordem da fila. Devolve quantas; `v` precisa de e->n
+ * posições. */
+static int aperiodicas_de(const Estado *e, int sv, int *v) {
+    int m = 0;
+    for (int i = 0; i < e->n; i++) {
+        const TCB *a = &e->tarefas[i];
+        if (sv < 0 ? aperiodica_livre(a) : tcb_eh_aperiodica(a) && a->servidor == sv) v[m++] = i;
+    }
+    ordenar_pela_fila(e, v, m);
+    return m;
 }
 
 /* Existe algum servidor no sistema (que ainda não terminou)? Sem nenhum, a
@@ -356,22 +388,20 @@ static bool servidor_ativo(const TCB *k) {
     return tcb_eh_servidor(k) && k->liberadas > 0 && k->estado != T_TERMINADA && !suspensa_pelo_usuario(k);
 }
 
-/* O servidor `sv` tira a aperiódica `a` da fila (req. 2.2 da parte B). O
- * evento marca no Gantt o instante em que ela entrou no servidor. */
+/* O servidor `sv` tira a aperiódica `a` da fila e fica com ela (req. 2.2 da
+ * parte B). Acontece quando ela ganha uma CPU por ele, então o evento marca
+ * no Gantt o instante e a CPU em que ela entrou no servidor. */
 static void servidor_pegar(Simulador *s, int sv, int a) {
     Estado *e = &s->atual;
-    e->tarefas[sv].atendendo = a;
     e->tarefas[a].servidor = sv;
-    evento_add(s, e->t, e->t, EV_ATENDIMENTO, a, e->tarefas[a].concluidas, e->tarefas[sv].cpu);
+    evento_add(s, e->t, e->t, EV_ATENDIMENTO, a, e->tarefas[a].concluidas, e->tarefas[a].cpu);
     s->ev[s->nev - 1].aux = sv;
 }
 
-/* O servidor `sv` larga a aperiódica que estava com ele (ela terminou a
- * ativação, foi suspensa/encerrada pelo usuário ou o servidor parou). */
-static void servidor_soltar(Estado *e, int sv) {
-    int a = e->tarefas[sv].atendendo;
-    if (a >= 0) e->tarefas[a].servidor = -1;
-    e->tarefas[sv].atendendo = -1;
+/* O servidor `sv` parou (terminou): solta todas as aperiódicas dele. */
+static void servidor_soltar_todas(Estado *e, int sv) {
+    for (int i = 0; i < e->n; i++)
+        if (tcb_eh_aperiodica(&e->tarefas[i]) && e->tarefas[i].servidor == sv) e->tarefas[i].servidor = -1;
 }
 
 /* SS: aplica as recargas que já venceram (instante <= t). Cada uma devolve a
@@ -496,24 +526,40 @@ static void servidor_marcar(TCB *k, bool disputa, int t) {
     }
 }
 
-/* Passo 2a (antes do escalonador): decide quais servidores PS/DS/SS disputam
- * a CPU neste tick. Regras, nesta ordem:
- *   1. servidor parado (suspenso/encerrado pelo usuário) larga a aperiódica
- *      que estava com ele, e a aperiódica que foi suspensa/encerrada também
- *      é largada: as duas voltam a valer para a fila;
+/* O que uma aperiódica faz no tick atual, decidido por preparar_servidores
+ * antes do escalonador (uma posição por tarefa; nas outras fica tudo -1). */
+typedef struct {
+    int srv;     /* servidor pelo qual ela disputa a CPU (-1 = não disputa por servidor) */
+    int herda;   /* CPU em que o servidor executava e que ela continua (-1 = nenhuma) */
+} Trabalho;
+
+/* Passo 2a (antes do escalonador): decide o que cada servidor PS/DS/SS vai
+ * tentar executar neste tick. Regras, nesta ordem:
+ *   1. aperiódica cujo servidor parou (suspenso/encerrado pelo usuário), ou
+ *      que foi ela mesma suspensa/encerrada, é solta: volta a valer a fila;
  *   2. SS que deixou de estar pronto fecha o intervalo ativo (recarga);
- *   3. sem capacidade: não disputa;
- *      com uma aperiódica: disputa;
- *      sem aperiódica e fila vazia: não disputa, e o PS perde a capacidade;
- *      sem aperiódica e fila com L tarefas livres: só os L servidores de
- *      maior prioridade disputam (cada um vai pegar uma). Assim nunca ganha
- *      a CPU um servidor que não teria o que executar.
+ *   3. servidor sem capacidade não executa nada (as dele esperam a recarga);
+ *      sem nada dele e com a fila vazia, também não, e o PS perde a
+ *      capacidade;
+ *   4. os que sobram, do mais para o menos prioritário, ganham até
+ *      `capacidade` trabalhadores (tr[i].srv): primeiro as aperiódicas que
+ *      já estão com ele (na ordem da fila), depois as próximas da fila. Ex.:
+ *      SS com capacidade 5 e a fila A1, A2: os trabalhadores são A1 e A2, e
+ *      com 2 CPUs livres as duas executam juntas; com capacidade 1, só A1.
+ * Um trabalhador que ainda estava na fila só fica com o servidor se ganhar
+ * uma CPU (distribuir_aperiodicas): perdendo, ele continua livre.
+ * Se o servidor estava executando e a aperiódica que ocupava a CPU dele não
+ * disputa mais (terminou, por exemplo), o primeiro trabalhador sem CPU
+ * continua o trabalho dele (tr[i].herda): conta como "estava executando" no
+ * critério 1 e prefere a mesma CPU. Com 1 CPU é o servidor que segue na CPU
+ * com a próxima aperiódica, como uma tarefa só.
  * Devolve false se o escalonador não conseguiu calcular uma prioridade
  * (motivo em s->erro), como em escalonar(). */
-static bool preparar_servidores(Simulador *s) {
+static bool preparar_servidores(Simulador *s, Trabalho *tr) {
     Estado *e = &s->atual;
     const Escalonador *esc = sched_obter(e->alg);
     int n = e->n, t = e->t;
+    for (int i = 0; i < n; i++) tr[i].srv = tr[i].herda = -1;
 
     /* Uma aperiódica que executava direto (não havia servidor) e um servidor
      * foi adicionado: a partir de agora ela só executa por ele, então larga
@@ -527,53 +573,63 @@ static bool preparar_servidores(Simulador *s) {
             }
         }
 
+    /* Regra 1. A capacidade acabar NÃO solta a tarefa: ela continua com o
+     * servidor até terminar, esperando a recarga dele (resposta do professor:
+     * "se o servidor perde a CPU ou fica sem capacidade no meio do
+     * atendimento, a aperiódica continua presa a ele até terminar?" -> "Sim";
+     * e no exemplo do SS: "ambas não terminam e têm que esperar o tempo de
+     * renovação da capacidade do SS"). */
     for (int i = 0; i < n; i++) {
-        TCB *k = &e->tarefas[i];
-        if (!tcb_eh_servidor(k) || k->atendendo < 0) continue;
-        TCB *a = &e->tarefas[k->atendendo];
-        /* A capacidade acabar NÃO solta a tarefa: ela continua com este
-         * servidor até terminar, esperando a recarga dele (resposta do
-         * professor: "se o servidor perde a CPU ou fica sem capacidade no meio
-         * do atendimento, a aperiódica continua presa a ele até terminar?" ->
-         * "Sim"; e no exemplo do SS: "ambas não terminam e têm que esperar o
-         * tempo de renovação da capacidade do SS"). Ela só é solta se o
-         * servidor parou (suspenso ou encerrado pelo usuário) ou se ela mesma
-         * foi suspensa/encerrada. */
-        if (servidor_ativo(k) && a->restante > 0 && a->estado != T_TERMINADA && !suspensa_pelo_usuario(a))
+        TCB *a = &e->tarefas[i];
+        if (!tcb_eh_aperiodica(a) || a->servidor < 0) continue;
+        if (servidor_ativo(&e->tarefas[a->servidor]) && a->restante > 0 && a->estado != T_TERMINADA &&
+            !suspensa_pelo_usuario(a))
             continue;
         if (a->estado == T_EXECUTANDO) {
             a->estado = T_PRONTA;
             a->cpu = -1;
         }
-        servidor_soltar(e, i);
+        a->servidor = -1;
     }
 
-    int livres = 0;
-    for (int i = 0; i < n; i++)
-        if (aperiodica_livre(&e->tarefas[i])) livres++;
+    int *fila = xmalloc((size_t)(n ? n : 1) * sizeof(int));
+    int *dele = xmalloc((size_t)(n ? n : 1) * sizeof(int));
+    int *ord = xmalloc((size_t)(n ? n : 1) * sizeof(int));
+    int nf = aperiodicas_de(e, -1, fila), no = 0;
 
+    /* Regra 2 */
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
         if (k->srv != SRV_SS || k->ss_inicio < 0) continue;
-        if (!(servidor_ativo(k) && k->capacidade > 0 && (k->atendendo >= 0 || livres > 0))) ss_fechar_intervalo(s, i);
+        if (!(servidor_ativo(k) && k->capacidade > 0 && (aperiodicas_de(e, i, dele) > 0 || nf > 0)))
+            ss_fechar_intervalo(s, i);
     }
 
-    int *sem = xmalloc((size_t)(n ? n : 1) * sizeof(int));   /* com capacidade, mas sem aperiódica */
-    int nsem = 0;
+    /* Regra 3 */
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
         if (!tcb_eh_servidor(k) || k->srv == SRV_BS || !servidor_ativo(k)) continue;
-        if (k->capacidade > 0 && k->atendendo < 0 && livres > 0) {
+        int presas = aperiodicas_de(e, i, dele);
+        if (k->capacidade > 0 && (presas > 0 || nf > 0)) {
             if (k->srv == SRV_SS && k->ss_inicio < 0) {
                 /* prioridade de quem abriria o intervalo agora (EDF) */
                 k->chegada_atual = t;
                 k->deadline_abs = t + k->prazo;
             }
             k->restante = k->capacidade;
-            sem[nsem++] = i;
+            /* esgotou o quantum no tick anterior: fim da fila (como as
+             * candidatas em escalonar, para um Round Robin por fórmula) */
+            if (k->cpu >= 0 && k->quantum_usado >= e->quantum) k->fila_desde = t;
+            if (sched_atualizar(esc, k, t, s->erro, sizeof s->erro)) {
+                free(fila);
+                free(dele);
+                free(ord);
+                return false;
+            }
+            ord[no++] = i;
             continue;
         }
-        if (k->srv == SRV_PS && k->capacidade > 0 && k->atendendo < 0) {
+        if (k->srv == SRV_PS && k->capacidade > 0 && presas == 0) {
             /* Nada pendente: o PS se suspende até o próximo período e a
              * capacidade dele fica para as periódicas (figura 2.15: em
              * t = 10 não há aperiódica e o PS não atende D, que chega em 12). */
@@ -581,110 +637,182 @@ static bool preparar_servidores(Simulador *s) {
             s->ev[s->nev - 1].aux = k->capacidade;
             k->capacidade = 0;
         }
-        servidor_marcar(k, k->capacidade > 0 && k->atendendo >= 0, t);
+        servidor_marcar(k, false, t);
     }
 
-    /* Os sem aperiódica, do mais para o menos prioritário (mesma comparação
-     * do escalonador; empate total fica na ordem do vetor). Ordenação por
-     * inserção: são poucos servidores. */
-    for (int j = 0; j < nsem; j++) {
-        if (sched_atualizar(esc, &e->tarefas[sem[j]], t, s->erro, sizeof s->erro)) {
-            free(sem);
-            return false;
-        }
-    }
-    for (int j = 1; j < nsem; j++) {
-        int x = sem[j], p = j;
-        while (p > 0 && sched_comparar(&e->tarefas[x], &e->tarefas[sem[p - 1]]) < 0) {
-            sem[p] = sem[p - 1];
+    /* Regra 4: do mais para o menos prioritário (mesma comparação do
+     * escalonador; empate total fica na ordem do vetor). */
+    for (int j = 1; j < no; j++) {
+        int x = ord[j], p = j;
+        while (p > 0 && sched_comparar(&e->tarefas[x], &e->tarefas[ord[p - 1]]) < 0) {
+            ord[p] = ord[p - 1];
             p--;
         }
-        sem[p] = x;
+        ord[p] = x;
     }
-    for (int j = 0; j < nsem; j++) servidor_marcar(&e->tarefas[sem[j]], j < livres, t);
-    free(sem);
+    int prox = 0;   /* próxima da fila ainda sem servidor */
+    for (int j = 0; j < no; j++) {
+        int sv = ord[j];
+        TCB *k = &e->tarefas[sv];
+        int vagas = k->capacidade, ntrab = 0;
+        int presas = aperiodicas_de(e, sv, dele);   /* dele[0..ntrab-1] = os trabalhadores, em ordem */
+        for (int q = 0; q < presas && vagas > 0; q++, vagas--) dele[ntrab++] = dele[q];
+        for (; prox < nf && vagas > 0; prox++, vagas--) dele[ntrab++] = fila[prox];
+        bool na_cpu_dele = false;
+        int herdeira = -1;
+        for (int q = 0; q < ntrab; q++) {
+            const TCB *a = &e->tarefas[dele[q]];
+            tr[dele[q]].srv = sv;
+            if (a->cpu >= 0 && a->cpu == k->cpu) na_cpu_dele = true;
+            if (a->cpu < 0 && herdeira < 0) herdeira = dele[q];
+        }
+        if (k->estado == T_EXECUTANDO && k->cpu >= 0 && !na_cpu_dele && herdeira >= 0) tr[herdeira].herda = k->cpu;
+        servidor_marcar(k, ntrab > 0, t);
+    }
+
+    /* Aperiódica que está com um PS/DS/SS mas não vai disputar a CPU (ele
+     * está sem capacidade, ou a capacidade não dá para todas): larga a CPU
+     * e espera, ainda com ele. */
+    for (int i = 0; i < n; i++) {
+        TCB *a = &e->tarefas[i];
+        if (!tcb_eh_aperiodica(a) || a->servidor < 0 || tr[i].srv >= 0) continue;
+        if (e->tarefas[a->servidor].srv == SRV_BS) continue;   /* o BS decide depois do escalonador */
+        if (a->estado == T_EXECUTANDO) a->estado = T_PRONTA;
+        a->cpu = -1;
+        a->quantum_usado = 0;
+    }
+    free(fila);
+    free(dele);
+    free(ord);
     return true;
 }
 
-/* Passo 2c (depois do escalonador): cada servidor PS/DS/SS que ganhou a CPU
- * sem estar com uma aperiódica pega a primeira da fila, do mais para o menos
- * prioritário; depois o BS pega uma CPU que sobrou; por fim, cada
- * aperiódica fica no estado do seu servidor (executando na CPU dele, ou
- * pronta esperando ele voltar). */
-static void distribuir_aperiodicas(Simulador *s) {
+/* Passo 2c (depois do escalonador):
+ *   1. cada trabalhador que ganhou uma CPU e ainda estava na fila passa a
+ *      ser do servidor dele (evento "entrou no servidor");
+ *   2. cada BS usa as CPUs que sobraram (na ordem do arquivo): primeiro as
+ *      aperiódicas que já estão com ele, depois as da fila, uma por CPU;
+ *   3. cada servidor fica EXECUTANDO se alguma aperiódica dele executa (a
+ *      CPU dele, para o Gantt, é a de menor número), PRONTO se tem o que
+ *      executar mas ficou sem CPU, ou suspenso. */
+static void distribuir_aperiodicas(Simulador *s, const Trabalho *tr) {
     Estado *e = &s->atual;
     int n = e->n;
 
-    int *vez = xmalloc((size_t)(n ? n : 1) * sizeof(int));
-    int nv = 0;
-    for (int i = 0; i < n; i++) {
-        const TCB *k = &e->tarefas[i];
-        if (tcb_eh_servidor(k) && k->srv != SRV_BS && k->estado == T_EXECUTANDO && k->atendendo < 0) vez[nv++] = i;
-    }
-    for (int j = 1; j < nv; j++) {
-        int x = vez[j], p = j;
-        while (p > 0 && sched_comparar(&e->tarefas[x], &e->tarefas[vez[p - 1]]) < 0) {
-            vez[p] = vez[p - 1];
-            p--;
-        }
-        vez[p] = x;
-    }
-    for (int j = 0; j < nv; j++) {
-        int a = primeira_da_fila(e);
-        if (a >= 0) servidor_pegar(s, vez[j], a);
-    }
-    free(vez);
+    for (int i = 0; i < n; i++)
+        if (tr[i].srv >= 0 && e->tarefas[i].servidor < 0 && e->tarefas[i].estado == T_EXECUTANDO)
+            servidor_pegar(s, tr[i].srv, i);
 
-    /* BS: usa uma CPU que ficou livre depois do escalonador (prioridade
-     * abaixo de todas). Volta para a mesma CPU se ela estiver livre. Vários
-     * BS: na ordem do arquivo. */
+    /* CPUs já ocupadas: tudo que o escalonador pôs para executar (as
+     * aperiódicas do BS não passaram por ele e ainda têm a CPU do tick
+     * anterior, então não contam). */
     bool ocupada[MAX_CPUS] = {false};
     for (int i = 0; i < n; i++) {
         const TCB *k = &e->tarefas[i];
-        if (k->estado == T_EXECUTANDO && !tcb_eh_aperiodica(k) && k->srv != SRV_BS && k->cpu >= 0 && k->cpu < MAX_CPUS)
-            ocupada[k->cpu] = true;
+        if (k->estado != T_EXECUTANDO || tcb_eh_servidor(k) || k->cpu < 0 || k->cpu >= MAX_CPUS) continue;
+        if (tcb_eh_aperiodica(k) && k->servidor >= 0 && e->tarefas[k->servidor].srv == SRV_BS) continue;
+        ocupada[k->cpu] = true;
     }
+    int *v = xmalloc((size_t)(n ? n : 1) * sizeof(int));
     for (int i = 0; i < n; i++) {
-        TCB *k = &e->tarefas[i];
-        if (k->srv != SRV_BS || !servidor_ativo(k)) continue;
-        bool tem = k->atendendo >= 0 || primeira_da_fila(e) >= 0;
-        int c = -1;
-        if (tem) {
-            if (k->cpu >= 0 && k->cpu < e->ncpus && !ocupada[k->cpu]) c = k->cpu;
+        if (e->tarefas[i].srv != SRV_BS || !servidor_ativo(&e->tarefas[i])) continue;
+        int m = aperiodicas_de(e, i, v);           /* as dele primeiro...  */
+        m += aperiodicas_de(e, -1, v + m);         /* ...depois as da fila */
+        for (int q = 0; q < m; q++) {
+            TCB *a = &e->tarefas[v[q]];
+            /* Volta para a mesma CPU se ela estiver livre; senão, a menor livre. */
+            int c = a->cpu >= 0 && a->cpu < e->ncpus && !ocupada[a->cpu] ? a->cpu : -1;
             for (int x = 0; x < e->ncpus && c < 0; x++)
                 if (!ocupada[x]) c = x;
+            if (c >= 0) {
+                ocupada[c] = true;
+                a->cpu = c;
+                a->estado = T_EXECUTANDO;
+                a->motivo = SUSP_NENHUM;
+                if (a->servidor < 0) servidor_pegar(s, i, v[q]);
+            } else if (a->servidor == i) {
+                if (a->estado == T_EXECUTANDO) {
+                    /* estava executando e uma tarefa mais prioritária pegou a CPU */
+                    a->preempcoes++;
+                    evento_add(s, e->t, e->t, EV_PREEMPCAO, v[q], a->concluidas, a->cpu);
+                    a->estado = T_PRONTA;
+                }
+                a->cpu = -1;
+                a->quantum_usado = 0;
+            }
         }
-        if (c >= 0) {
-            ocupada[c] = true;
-            k->cpu = c;
+    }
+    free(v);
+
+    for (int i = 0; i < n; i++) {
+        TCB *k = &e->tarefas[i];
+        if (!tcb_eh_servidor(k) || !servidor_ativo(k)) continue;
+        /* tem = tem o que executar neste tick: PS/DS/SS, algum trabalhador;
+         * BS, alguma aperiódica com ele ou na fila */
+        int cpu = -1;
+        bool tem = false;
+        for (int j = 0; j < n; j++) {
+            const TCB *a = &e->tarefas[j];
+            if (!tcb_eh_aperiodica(a)) continue;
+            if (a->servidor == i && a->estado == T_EXECUTANDO && (cpu < 0 || a->cpu < cpu)) cpu = a->cpu;
+            if (k->srv == SRV_BS ? a->servidor == i || aperiodica_livre(a) : tr[j].srv == i) tem = true;
+        }
+        if (cpu >= 0) {
+            if (k->estado != T_EXECUTANDO || k->cpu < 0 || k->quantum_usado >= e->quantum) k->quantum_usado = 0;
             k->estado = T_EXECUTANDO;
             k->motivo = SUSP_NENHUM;
-            if (k->atendendo < 0) servidor_pegar(s, i, primeira_da_fila(e));
-        } else {
-            if (k->cpu >= 0 && tem) {
-                /* estava executando e uma tarefa mais prioritária pegou a CPU */
-                k->preempcoes++;
-                evento_add(s, e->t, e->t, EV_PREEMPCAO, i, k->liberadas - 1, k->cpu);
-            }
-            k->cpu = -1;
-            k->estado = tem ? T_PRONTA : T_SUSPENSA;
-            k->motivo = tem ? SUSP_NENHUM : SUSP_PERIODO;
+            k->cpu = cpu;
+            continue;
         }
+        /* Nenhuma aperiódica dele executa. Se estava executando e ainda tem o
+         * que executar, perdeu a CPU para uma tarefa mais prioritária:
+         * preempção (a aperiódica que estava na CPU anota a dela). */
+        if (k->estado == T_EXECUTANDO && k->cpu >= 0 && tem) {
+            k->preempcoes++;
+            evento_add(s, e->t, e->t, EV_PREEMPCAO, i, k->liberadas - 1, k->cpu);
+        }
+        if (tem) {
+            k->estado = T_PRONTA;
+            k->motivo = SUSP_NENHUM;
+        } else {
+            k->estado = T_SUSPENSA;
+            k->motivo = SUSP_PERIODO;
+        }
+        k->cpu = -1;
+        k->quantum_usado = 0;
     }
+}
 
-    bool direto = !ha_servidor(e);   /* sem servidor, o escalonador já decidiu por ela */
-    for (int i = 0; i < n; i++) {
-        TCB *a = &e->tarefas[i];
-        if (!tcb_eh_aperiodica(a) || a->estado == T_TERMINADA || suspensa_pelo_usuario(a) || direto) continue;
-        const TCB *sv = a->servidor >= 0 ? &e->tarefas[a->servidor] : NULL;
-        if (sv && sv->estado == T_EXECUTANDO) {
-            a->estado = T_EXECUTANDO;
-            a->cpu = sv->cpu;
-        } else {
-            if (a->estado == T_EXECUTANDO) a->estado = T_PRONTA;
-            a->cpu = -1;
-        }
+/* Comparação de duas candidatas do escalonador (mesma convenção de
+ * sched_comparar: < 0 = x vem antes). Uma aperiódica que disputa por um
+ * servidor compete com a prioridade e os critérios 2 a 4 DO SERVIDOR; o
+ * critério 1 (estava executando) é dela, ou herdado do servidor (ver
+ * preparar_servidores). Duas do mesmo servidor nunca empatam: vai antes a
+ * que estava executando, depois a que já estava com ele, depois a ordem da
+ * fila. Sem servidor no sistema, a aperiódica sem prazo conta como prazo
+ * infinito no critério 2 (e não como prazo 0). */
+static int comparar_candidatas(const Estado *e, const Trabalho *tr, int x, int y) {
+    const TCB *a = &e->tarefas[x], *b = &e->tarefas[y];
+    if (a->prio_ativa != b->prio_ativa) return a->prio_ativa < b->prio_ativa ? -1 : 1;
+    int sa = tr[x].srv, sb = tr[y].srv;
+    bool ea = a->cpu >= 0 || tr[x].herda >= 0, eb = b->cpu >= 0 || tr[y].herda >= 0;
+    if (sa >= 0 && sa == sb) {
+        if (ea != eb) return ea ? -1 : 1;
+        bool pa = a->servidor >= 0, pb = b->servidor >= 0;
+        if (pa != pb) return pa ? -1 : 1;
+        return cmp_fila(a, b);
     }
+    bool va_esp = sa >= 0 || (tcb_eh_aperiodica(a) && a->prazo <= 0);
+    bool vb_esp = sb >= 0 || (tcb_eh_aperiodica(b) && b->prazo <= 0);
+    if (!va_esp && !vb_esp) return sched_desempate(a, b);   /* o caso comum: sem cópias */
+    /* "vista" de cada uma para o desempate: o servidor dela, com o
+     * critério 1 dela (só o sinal de cpu importa) */
+    TCB va = sa >= 0 ? e->tarefas[sa] : *a, vb = sb >= 0 ? e->tarefas[sb] : *b;
+    va.cpu = ea ? 0 : -1;
+    vb.cpu = eb ? 0 : -1;
+    if (sa < 0 && va.prazo <= 0) va.prazo = PRIO_SEM_PRAZO;
+    if (sb < 0 && vb.prazo <= 0) vb.prazo = PRIO_SEM_PRAZO;
+    return sched_desempate(&va, &vb);
 }
 
 /* ------------------------------------------------------------ escalonar */
@@ -711,9 +839,14 @@ static bool escalonar(Simulador *s) {
      *   grupo     - empatadas da rodada atual
      *   escolhido - quem ganhou uma CPU
      *   sorteado  - quem ganhou a CPU por sorteio (para marcar no Gantt) */
-    /* Projeto B: antes, decide quais servidores disputam a CPU (ver
-     * preparar_servidores). Eles entram como candidatas comuns abaixo. */
-    if (!preparar_servidores(s)) return false;
+    /* Projeto B: antes, decide o que cada servidor vai tentar executar (ver
+     * preparar_servidores): tr[i].srv = o servidor pelo qual a aperiódica i
+     * disputa a CPU, ou -1. */
+    Trabalho *tr = xmalloc((size_t)(n ? n : 1) * sizeof *tr);
+    if (!preparar_servidores(s, tr)) {
+        free(tr);
+        return false;
+    }
 
     int *cand = xmalloc((size_t)(n ? n : 1) * sizeof(int));
 
@@ -722,14 +855,16 @@ static bool escalonar(Simulador *s) {
      * algoritmo atual (RM, EDF, plugin ou fórmula). Se o escalonador não
      * conseguir (ex.: divisão por zero numa fórmula), nada foi decidido ainda:
      * devolvemos false com o motivo em s->erro, sem inventar uma prioridade.
-     * Aperiódicas e esporádicas só são candidatas quando não há nenhum
-     * servidor (ver ha_servidor); com servidor, só executam por ele. O BS
-     * também não é candidato (ele só pega CPU que sobrar, no fim). */
+     * Projeto B: o servidor não é candidato; quem disputa a CPU por ele são
+     * as aperiódicas que ele vai executar (tr), com a prioridade dele.
+     * Sem nenhum servidor no sistema, a aperiódica/esporádica é candidata com
+     * a prioridade dela (ver ha_servidor). O BS também não é candidato: as
+     * aperiódicas dele só pegam CPU que sobrar, no fim. */
     bool direto = !ha_servidor(e);
     int nc = 0;
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
-        if ((tcb_eh_aperiodica(k) && !direto) || k->srv == SRV_BS) continue;
+        if (tcb_eh_servidor(k) || (tcb_eh_aperiodica(k) && !direto && tr[i].srv < 0)) continue;
         if ((k->estado == T_PRONTA || k->estado == T_EXECUTANDO) && k->restante > 0) {
             /* Esgotou o quantum no tick anterior: volta para o fim da fila.
              * É a mesma condição do evento "fim de quantum" registrado mais
@@ -739,8 +874,13 @@ static bool escalonar(Simulador *s) {
              * campo, e o contador quantum_usado continua sendo zerado lá
              * embaixo, como sempre foi. */
             if (k->cpu >= 0 && k->quantum_usado >= e->quantum) k->fila_desde = t;
-            if (prioridade_candidata(esc, k, t, s->erro, sizeof s->erro)) {
+            if (tr[i].srv >= 0) {
+                /* trabalhador de um servidor: disputa com a prioridade dele */
+                k->prio_nominal = e->tarefas[tr[i].srv].prio_nominal;
+                k->prio_ativa = e->tarefas[tr[i].srv].prio_ativa;
+            } else if (prioridade_candidata(esc, k, t, s->erro, sizeof s->erro)) {
                 free(cand);
+                free(tr);
                 return false;
             }
             cand[nc++] = i;
@@ -753,20 +893,19 @@ static bool escalonar(Simulador *s) {
     int livres = e->ncpus;     /* CPUs ainda sem tarefa nesta rodada          */
     int restantes = nc;        /* candidatas ainda sem decisão                */
     while (livres > 0 && restantes > 0) {
-        /* melhor entre os não escolhidos: varredura simples; sched_comparar
-         * < 0 significa "a vem antes de b" (prioridade ativa + desempate). */
+        /* melhor entre os não escolhidos: varredura simples; comparar < 0
+         * significa "a vem antes de b" (prioridade ativa + desempate, como
+         * sched_comparar; ver comparar_candidatas para os servidores). */
         int melhor = -1;
         for (int j = 0; j < nc; j++) {
             if (escolhido[cand[j]]) continue;
-            if (melhor < 0 || sched_comparar(&e->tarefas[cand[j]], &e->tarefas[melhor]) < 0)
-                melhor = cand[j];
+            if (melhor < 0 || comparar_candidatas(e, tr, cand[j], melhor) < 0) melhor = cand[j];
         }
         /* grupo = todas as que empatam COM a melhor (comparar == 0). */
         int ng = 0;
         for (int j = 0; j < nc; j++) {
             int i = cand[j];
-            if (!escolhido[i] && sched_comparar(&e->tarefas[i], &e->tarefas[melhor]) == 0)
-                grupo[ng++] = i;
+            if (!escolhido[i] && comparar_candidatas(e, tr, i, melhor) == 0) grupo[ng++] = i;
         }
         if (ng <= livres) {
             /* Cabem todas: nenhuma decisão aleatória necessária. */
@@ -798,10 +937,11 @@ static bool escalonar(Simulador *s) {
     bool ocupada[MAX_CPUS] = {false};
     int *nova_cpu = xmalloc((size_t)(n ? n : 1) * sizeof(int));
     for (int i = 0; i < n; i++) nova_cpu[i] = -1;
-    /* 1ª passada: mantém quem já estava numa CPU. */
+    /* 1ª passada: mantém quem já estava numa CPU (a aperiódica que continua
+     * o trabalho do servidor fica na CPU dele: ver Trabalho). */
     for (int j = 0; j < nc; j++) {
         int i = cand[j];
-        int c = e->tarefas[i].cpu;
+        int c = e->tarefas[i].cpu >= 0 ? e->tarefas[i].cpu : tr[i].herda;
         if (escolhido[i] && c >= 0 && c < e->ncpus && !ocupada[c]) {
             nova_cpu[i] = c;
             ocupada[c] = true;
@@ -852,9 +992,10 @@ static bool escalonar(Simulador *s) {
             k->estado = T_PRONTA;
         }
     }
-    /* Projeto B: servidores escolhidos pegam aperiódicas, o BS pega o que
-     * sobrou e as aperiódicas acompanham o seu servidor. */
-    distribuir_aperiodicas(s);
+    /* Projeto B: quem ganhou a CPU por um servidor fica com ele, o BS usa as
+     * CPUs que sobraram e cada servidor fica no estado das suas aperiódicas. */
+    distribuir_aperiodicas(s, tr);
+    free(tr);
     free(cand);
     free(grupo);
     free(escolhido);
@@ -880,7 +1021,7 @@ static void verificar_aperiodica(Simulador *s, int i) {
         k->resposta_soma += resp;
         k->concluidas++;
         evento_add(s, t, t + 1, EV_FIM_ATIVACAO, i, k->concluidas - 1, k->cpu);
-        if (k->servidor >= 0) servidor_soltar(e, k->servidor);
+        k->servidor = -1;                 /* sai do servidor */
         k->cpu = -1;
         if (k->concluidas >= k->total_ativacoes) {
             k->estado = T_TERMINADA;
@@ -914,7 +1055,7 @@ static void encerrar_servidores(Simulador *s, int instante) {
     for (int i = 0; i < e->n; i++) {
         TCB *k = &e->tarefas[i];
         if (!tcb_eh_servidor(k) || k->estado == T_TERMINADA) continue;
-        servidor_soltar(e, i);
+        servidor_soltar_todas(e, i);
         k->estado = T_TERMINADA;
         k->motivo = SUSP_NENHUM;
         k->cpu = -1;
@@ -1009,22 +1150,36 @@ static bool executar_tick(Simulador *s) {
         switch (k->estado) {
         case T_EXECUTANDO:
             s->cpu[base + i] = (signed char)k->cpu;
-            k->ticks_exec++;
             k->quantum_usado++;
             if (tcb_eh_servidor(k)) {
-                /* O servidor gasta 1 da capacidade (o BS não tem); o SS
-                 * anota o consumo do intervalo ativo, que é o que volta na
-                 * recarga. O `restante` da aperiódica cai na linha dela. */
+                /* A linha do servidor mostra que ele executou neste tick, em
+                 * uma ou mais CPUs (a anotada é a de menor número). O gasto
+                 * da capacidade é contado nas aperiódicas dele, logo abaixo. */
                 s->cel[base + i] = G_SERVIDOR;
-                if (k->srv != SRV_BS) {
-                    k->capacidade--;
-                    k->restante = k->capacidade;
-                    if (k->srv == SRV_SS) k->ss_consumido++;
+            } else if (tcb_eh_aperiodica(k) && k->servidor >= 0) {
+                /* Aperiódica por um servidor: desenho próprio, e a célula
+                 * guarda o servidor (a linha da CPU mostra "A(SS1)"). Cada
+                 * CPU-tick gasta 1 da capacidade GLOBAL do servidor (o BS não
+                 * tem); o SS anota o consumo do intervalo ativo, que é o que
+                 * volta na recarga. Ex.: SS com capacidade 5 executando A1 e
+                 * A2 em 2 CPUs: gasta 2 por tick, e fica com 1 depois de 2
+                 * ticks. As horas de CPU do servidor somam as das CPUs. */
+                TCB *sv = &e->tarefas[k->servidor];
+                s->cel[base + i] = G_APERIODICA;
+                s->srv[base + i] = (short)k->servidor;
+                k->ticks_exec++;
+                k->restante--;
+                sv->ticks_exec++;
+                if (sv->srv != SRV_BS) {
+                    sv->capacidade--;
+                    sv->restante = sv->capacidade;
+                    if (sv->srv == SRV_SS) sv->ss_consumido++;
                 }
             } else {
-                /* Aperiódica por um servidor tem desenho próprio; sem
-                 * servidor ela executa direto, como uma periódica. */
-                s->cel[base + i] = tcb_eh_aperiodica(k) && k->servidor >= 0 ? G_APERIODICA : G_EXEC;
+                /* periódica, ou aperiódica sem servidor no sistema (executa
+                 * direto, como uma periódica) */
+                s->cel[base + i] = G_EXEC;
+                k->ticks_exec++;
                 k->restante--;          /* consumiu 1 tick de CPU */
             }
             break;
@@ -1229,24 +1384,40 @@ int sim_cpu_celula(const Simulador *s, int tick, int tarefa) {
 }
 
 /* Linha das CPUs no Gantt: o rastro guarda "qual CPU a tarefa i usou"; aqui
- * é o inverso, "quem usou a CPU c". Com servidores, o servidor e a aperiódica
- * que ele executa marcam a MESMA CPU no mesmo tick: a CPU mostra a
- * aperiódica (é o código dela que roda), e o servidor sai à parte por
- * sim_servidor_cpu. */
+ * é o inverso, "quem usou a CPU c". Com servidores, a CPU mostra a
+ * aperiódica (é o código dela que roda) e o servidor dela sai à parte por
+ * sim_servidor_cpu. A linha do servidor anota só uma CPU (a de menor número
+ * entre as que ele usou), por isso ela nunca é a ocupante. */
 int sim_ocupante_cpu(const Simulador *s, int tick, int c) {
-    int quem = -1;
-    for (int i = 0; i < s->atual.n; i++) {
-        if (sim_cpu_celula(s, tick, i) != c) continue;
-        if (sim_celula(s, tick, i) != G_SERVIDOR) return i;
-        quem = i;
-    }
-    return quem;
+    for (int i = 0; i < s->atual.n; i++)
+        if (sim_cpu_celula(s, tick, i) == c && sim_celula(s, tick, i) != G_SERVIDOR) return i;
+    return -1;
 }
 
+/* O servidor que executou a aperiódica da CPU c no tick (-1 = nenhum: a CPU
+ * estava livre ou executou uma tarefa sem servidor). */
 int sim_servidor_cpu(const Simulador *s, int tick, int c) {
-    for (int i = 0; i < s->atual.n; i++)
-        if (sim_cpu_celula(s, tick, i) == c && sim_celula(s, tick, i) == G_SERVIDOR) return i;
-    return -1;
+    int quem = sim_ocupante_cpu(s, tick, c);
+    if (quem < 0 || sim_celula(s, tick, quem) != G_APERIODICA) return -1;
+    return s->srv[(size_t)tick * s->largura + quem];
+}
+
+/* Para os detalhes do servidor (comando `t` e painel da janela). Ex.: SS1
+ * executando A1 e A2 em 2 CPUs: com executando = true, buf = "A1, A2". */
+int sim_aperiodicas_servidor(const Estado *e, int sv, bool executando, char *buf, size_t tam) {
+    int m = 0;
+    size_t usado = 0;
+    if (tam) buf[0] = '\0';
+    for (int i = 0; i < e->n; i++) {
+        const TCB *a = &e->tarefas[i];
+        if (!tcb_eh_aperiodica(a) || a->servidor != sv || (a->estado == T_EXECUTANDO) != executando) continue;
+        if (usado < tam) {
+            int w = snprintf(buf + usado, tam - usado, "%s%s", m ? ", " : "", a->id);
+            if (w > 0) usado += (size_t)w;
+        }
+        m++;
+    }
+    return m;
 }
 
 /* O usuário digita o ID da tarefa; internamente usamos o índice no vetor.
@@ -1409,12 +1580,14 @@ void rastro_garantir_coluna(Simulador *s, int tick) {
         size_t w = (size_t)(s->largura ? s->largura : 1);
         s->cel = xrealloc(s->cel, (size_t)nova * w);    // Redimensiona o vetor dinâmico de células usando xrealloc()
         s->cpu = xrealloc(s->cpu, (size_t)nova * w);
+        s->srv = xrealloc(s->srv, (size_t)nova * w * sizeof(short));
         s->ncpus_col = xrealloc(s->ncpus_col, (size_t)nova);
         s->capcols = nova;
     }
     size_t w = (size_t)s->largura;
     memset(s->cel + (size_t)tick * w, G_VAZIO, w);
     memset(s->cpu + (size_t)tick * w, -1, w);
+    memset(s->srv + (size_t)tick * w, -1, w * sizeof(short));   /* bytes 0xFF: cada short fica -1 */
     /* Guardamos quantas CPUs existiam NESTE tick: o usuário pode mudar a
      * quantidade durante a simulação, e o Gantt antigo precisa lembrar. */
     s->ncpus_col[tick] = (unsigned char)s->atual.ncpus;
@@ -1431,16 +1604,21 @@ void rastro_ajustar_largura(Simulador *s, int largura) {
     size_t cap = (size_t)(s->capcols ? s->capcols : 1);
     unsigned char *cel = xmalloc(cap * (size_t)largura);
     signed char *cpu = xmalloc(cap * (size_t)largura);
+    short *srv = xmalloc(cap * (size_t)largura * sizeof(short));
     memset(cel, G_VAZIO, cap * (size_t)largura);
     memset(cpu, -1, cap * (size_t)largura);
+    memset(srv, -1, cap * (size_t)largura * sizeof(short));
     for (int t = 0; t < s->ncols; t++) {
         memcpy(cel + (size_t)t * largura, s->cel + (size_t)t * s->largura, (size_t)s->largura);
         memcpy(cpu + (size_t)t * largura, s->cpu + (size_t)t * s->largura, (size_t)s->largura);
+        memcpy(srv + (size_t)t * largura, s->srv + (size_t)t * s->largura, (size_t)s->largura * sizeof(short));
     }
     free(s->cel);
     free(s->cpu);
+    free(s->srv);
     s->cel = cel;
     s->cpu = cpu;
+    s->srv = srv;
     s->ncpus_col = xrealloc(s->ncpus_col, cap);
     s->capcols = (int)cap;
     s->largura = largura;

@@ -764,9 +764,13 @@ static void detalhes_tarefa(const Simulador *s, int i) {
     printf("  estado: %s\n", estado_descricao(k));
     if (tcb_eh_servidor(k)) {
         /* O servidor não tem ativações: o que interessa é a capacidade e
-         * qual aperiódica ele está executando. */
+         * as aperiódicas que estão com ele (cada uma pode estar numa CPU). */
+        char lista[256];
         if (k->srv != SRV_BS) printf("  capacidade: %d de %d tick(s)\n", k->capacidade, k->duracao);
-        if (k->atendendo >= 0) printf("  executando a aperiódica: %s\n", s->atual.tarefas[k->atendendo].id);
+        if (sim_aperiodicas_servidor(&s->atual, i, true, lista, sizeof lista) > 0)
+            printf("  executando: %s\n", lista);
+        if (sim_aperiodicas_servidor(&s->atual, i, false, lista, sizeof lista) > 0)
+            printf("  com ele, esperando a vez: %s\n", lista);
         if (k->estado != T_TERMINADA && k->liberadas > 0 && (k->srv == SRV_PS || k->srv == SRV_DS))
             printf("  próxima recarga (início do período): instante %d\n", k->proxima_chegada);
         if (k->srv == SRV_SS) {

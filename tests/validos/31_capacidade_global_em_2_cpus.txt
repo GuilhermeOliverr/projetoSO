@@ -1,0 +1,10 @@
+# Exemplo do professor com 2 CPUs e 1 tick = 1 unidade de tempo
+# SS1 tem capacidade 5 e periodo 10. A1 e A2 (duracao 3) chegam em 5
+# Em 5 e 6 as duas executam juntas e gastam 4 da capacidade global do SS1
+# Em 7 sobra 1 e so a primeira da fila (A1) executa e termina em 8
+# A2 fica presa ao SS1 e espera a recarga em 15 (inicio do intervalo 5 + periodo 10)
+RM;2;2
+T1;2ECC71;0;1;20;20;
+SS1;8E44AD;0;5;10;10;
+A1;E74C3C;5;3;0;0;
+A2;3498DB;5;3;0;0;
