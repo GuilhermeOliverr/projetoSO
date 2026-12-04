@@ -414,6 +414,13 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
   capacidade 5 e período 10, A1 e A2 (duração 3) chegam em 5, 2 CPUs. Em 5 e 6 as
   duas executam juntas (gastam 4); em 7 sobra 1 e só A1 executa (termina em 8); A2
   espera a recarga em 15 (início do intervalo 5 + período 10) e termina em 16.
+- Desempate (req. 4.3) com servidor: os critérios 2 a 4 são os do servidor, e o
+  critério 1 ("estava executando") é da tarefa. Quando a tarefa que o servidor
+  executava termina e ele segue com a próxima da fila, ela herda o critério 1
+  dele: com 1 CPU é o servidor que continua na CPU, como uma tarefa só. Num
+  empate total com outra tarefa, o **sorteio é com o servidor** (meio a meio),
+  só a primeira tarefa da fila dele entra no sorteio, e a marca fica na linha
+  do servidor. Ex.: `tests/validos/34_sorteio_com_o_servidor.txt`.
 - No Gantt, a linha do servidor marca os ticks em que ele executou (em uma ou mais
   CPUs), a linha de cada tarefa mostra a execução dela e a linha de cada CPU mostra
   a tarefa e o servidor, como `A2(SS1)`.
