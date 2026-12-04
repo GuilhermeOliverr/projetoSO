@@ -970,8 +970,8 @@ void gantt_texto(const Simulador *s) {
                 id_rotulo(e->tarefas[i].id, todos_inteiros, rot, sizeof rot);
                 printf(" [%d,%d)%s", t, t2, rot);
                 /* aperiódica executada por um servidor: "[10,12)C(PS1)". O
-                 * trecho acima já para quando o servidor muda (ex.: a
-                 * capacidade do PS acabou e o DS continuou a mesma tarefa). */
+                 * trecho acima já para quando o servidor muda (ex.: o usuário
+                 * suspendeu o PS e o DS continuou a mesma tarefa). */
                 int sv = sim_servidor_cpu(s, t, c);
                 if (sv >= 0 && sv != i) {
                     id_rotulo(e->tarefas[sv].id, todos_inteiros, rot, sizeof rot);

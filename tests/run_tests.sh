@@ -176,6 +176,21 @@ grep -q 'CPU0: \[0,2)T1 \[2,5)A(BS1) \[5,10)desligada' "$TMP/out" \
     && ! grep -q 'erro:' "$TMP/out" \
     && ok "BS sem capacidade nem período (duração, período e prazo 0) carrega; PS com prazo 0 usa o período" \
     || falha "BS escrito sem capacidade nem período" "$(grep -E 'erro|CPU0:' "$TMP/out" | head -2 | cut -c1-120)"
+roda_b tests/validos/34_sorteio_com_o_servidor.txt > "$TMP/out"
+grep -q 'CPU0: \[0,1)A1(SS1) \[1,2)A2(SS1) \[2,4)T1' "$TMP/out" \
+    && grep -q 't=0 SS1 sorteio' "$TMP/out" \
+    && ok "empate T1 x SS1: o sorteio é com o servidor (marca na linha dele) e ele executa A1 e depois A2" \
+    || falha "sorteio com o servidor" "$(grep -E 'CPU0:|sorteio' "$TMP/out" | head -2 | cut -c1-120)"
+ruim=0
+for sem in 2 3 4 5 6 7 8 9 10 11 12 13; do
+    $BIN tests/validos/34_sorteio_com_o_servidor.txt --modo completo --texto --sem-cor --semente $sem \
+        --saida "$TMP/g.svg" > "$TMP/out" 2>&1
+    grep -q -e 'CPU0: \[0,1)A1(SS1) \[1,2)A2(SS1) \[2,4)T1' -e 'CPU0: \[0,2)T1 \[2,3)A1(SS1) \[3,4)A2(SS1)' "$TMP/out" \
+        || ruim=$sem
+    grep -q -E 't=0 (A1|A2) sorteio' "$TMP/out" && ruim=$sem
+done
+[ "$ruim" = 0 ] && ok "em 12 sementes: A1 sempre antes de A2, e o sorteio nunca cai numa aperiódica" \
+    || falha "ordem do servidor no sorteio (semente $ruim)"
 roda_b tests/validos/27_esporadica_intervalo_minimo.txt > "$TMP/out"
 grep -q 'tarefa esporádica E ignorada: as ocorrências 0 e 5 estão a 5 tick(s) uma da outra, menos que o intervalo mínimo' "$TMP/out" \
     && grep -q 'tarefa esporádica F: 3 ocorrência(s)' "$TMP/out" \

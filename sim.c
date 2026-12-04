@@ -901,11 +901,24 @@ static bool escalonar(Simulador *s) {
             if (escolhido[cand[j]]) continue;
             if (melhor < 0 || comparar_candidatas(e, tr, cand[j], melhor) < 0) melhor = cand[j];
         }
-        /* grupo = todas as que empatam COM a melhor (comparar == 0). */
+        /* grupo = todas as que empatam COM a melhor (comparar == 0). Projeto
+         * B: de cada servidor entra só a primeira aperiódica dele ainda sem
+         * CPU (as do mesmo servidor nunca empatam entre si: ver
+         * comparar_candidatas); a seguinte disputa na próxima rodada. Assim
+         * o sorteio é entre as tarefas e o servidor, e não entre as
+         * aperiódicas dele. Ex.: 1 CPU, T1 empatada com o SS1, que tem A1 e
+         * A2: o sorteio é T1 x SS1 (meio a meio), e se o SS1 ganha executa
+         * A1, a primeira da fila dele, e não A2. */
         int ng = 0;
         for (int j = 0; j < nc; j++) {
             int i = cand[j];
-            if (!escolhido[i] && comparar_candidatas(e, tr, i, melhor) == 0) grupo[ng++] = i;
+            if (escolhido[i] || comparar_candidatas(e, tr, i, melhor) != 0) continue;
+            bool atras = false;   /* outra do mesmo servidor, ainda sem CPU, vem antes dela */
+            for (int q = 0; q < nc && tr[i].srv >= 0 && !atras; q++) {
+                int x = cand[q];
+                atras = x != i && !escolhido[x] && tr[x].srv == tr[i].srv && comparar_candidatas(e, tr, x, i) < 0;
+            }
+            if (!atras) grupo[ng++] = i;
         }
         if (ng <= livres) {
             /* Cabem todas: nenhuma decisão aleatória necessária. */
@@ -973,7 +986,14 @@ static bool escalonar(Simulador *s) {
             if (k->cpu < 0 || k->quantum_usado >= e->quantum) k->quantum_usado = 0;
             k->cpu = nova_cpu[i];
             k->estado = T_EXECUTANDO;
-            if (sorteado[i]) {
+            if (sorteado[i] && tr[i].srv >= 0) {
+                /* aperiódica por um servidor: quem empatou e foi sorteado é
+                 * o servidor (prioridade e critérios dele), então a marca do
+                 * sorteio vai na linha dele, onde ele (re)começa a executar */
+                TCB *sv = &e->tarefas[tr[i].srv];
+                sv->sorteios++;
+                evento_add(s, t, t, EV_SORTEIO, tr[i].srv, sv->liberadas - 1, k->cpu);
+            } else if (sorteado[i]) {
                 k->sorteios++;
                 evento_add(s, t, t, EV_SORTEIO, i, k->concluidas, k->cpu);
             }

@@ -1,0 +1,8 @@
+# Empate total entre T1 e o servidor SS1 (mesmo periodo, prazo, ingresso e duracao = capacidade)
+# O SS1 tem A1 e A2 na fila (sem prazo, FIFO). Com 1 CPU o sorteio e T1 contra o SS1
+# e nao entre T1, A1 e A2. Se o SS1 ganha, executa A1 (a primeira da fila dele)
+RM;2;1
+T1;2ECC71;0;2;10;10;
+SS1;8E44AD;0;2;10;10;
+A1;E74C3C;0;1;0;0;
+A2;3498DB;0;1;0;0;
