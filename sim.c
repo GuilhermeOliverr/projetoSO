@@ -245,8 +245,8 @@ static void iniciar_ativacao(TCB *k, int agora) {
  * Como encaixa no tick sem mexer no que já existia:
  *   - havendo algum servidor, a aperiódica/esporádica não é candidata no
  *     escalonador (sem nenhum, ela disputa a CPU direto: ver ha_servidor). Quando chega,
- *     ela entra na FILA DE APERIÓDICAS, que é global e FIFO (o capítulo serve
- *     as requisições aperiódicas em FIFO): quem chegou antes vai antes;
+ *     ela entra na FILA DE APERIÓDICAS, que é global: as que têm prazo pelo
+ *     deadline (EDF), as sem prazo em FIFO, como no capítulo (ver cmp_fila);
  *   - o servidor é uma tarefa periódica como as outras: disputa a CPU com a
  *     prioridade que o algoritmo der (RM: o período; EDF: chegada_atual +
  *     prazo) e com a mesma cadeia de desempate (req. 4.3). Só que ele só
@@ -279,9 +279,20 @@ static bool aperiodica_livre(const TCB *k) {
     return tcb_eh_aperiodica(k) && k->restante > 0 && k->servidor < 0 && k->estado == T_PRONTA;
 }
 
-/* Ordem da fila de aperiódicas: FIFO pela chegada da ativação; se duas
- * chegaram juntas, a de menor id (id_comparar), para ser sempre a mesma. */
-static int cmp_fifo(const TCB *a, const TCB *b) {
+/* Ordem da fila de aperiódicas (resposta do professor sobre a seção 2.8.2
+ * do capítulo): "se a tarefa aperiódica não tem deadline (valor zero), então
+ * é FIFO; se ela tem deadline, o escalonamento dentro do servidor deve
+ * considerar essa informação (p.ex. usar EDF)". Então:
+ *   1. quem tem prazo vem antes de quem não tem (aperiódica com prazo 0);
+ *   2. entre as que têm prazo, o deadline absoluto mais próximo (EDF);
+ *   3. depois, FIFO pela chegada da ativação; se chegaram juntas, a de
+ *      menor id (id_comparar), para ser sempre a mesma.
+ * Ex.: chegam juntas A1 (prazo 20), A2 (prazo 3) e A0 (sem prazo): a fila é
+ * A2, A1, A0. Só sem prazo nenhum a fila é FIFO pura, como no capítulo. */
+static int cmp_fila(const TCB *a, const TCB *b) {
+    bool pa = a->prazo > 0, pb = b->prazo > 0;
+    if (pa != pb) return pa ? -1 : 1;
+    if (pa && a->deadline_abs != b->deadline_abs) return a->deadline_abs < b->deadline_abs ? -1 : 1;
     if (a->chegada_atual != b->chegada_atual) return a->chegada_atual < b->chegada_atual ? -1 : 1;
     return id_comparar(a->id, b->id);
 }
@@ -292,7 +303,7 @@ static int cmp_fifo(const TCB *a, const TCB *b) {
 static int primeira_da_fila(const Estado *e) {
     int melhor = -1;
     for (int i = 0; i < e->n; i++)
-        if (aperiodica_livre(&e->tarefas[i]) && (melhor < 0 || cmp_fifo(&e->tarefas[i], &e->tarefas[melhor]) < 0))
+        if (aperiodica_livre(&e->tarefas[i]) && (melhor < 0 || cmp_fila(&e->tarefas[i], &e->tarefas[melhor]) < 0))
             melhor = i;
     return melhor;
 }

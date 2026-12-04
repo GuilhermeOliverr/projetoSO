@@ -1,0 +1,6 @@
+# Fila do servidor: com prazo, o deadline mais proximo primeiro (EDF), sem prazo em FIFO e depois das com prazo
+RM;2;1
+PS1;2ECC71;0;2;4;4;
+A1;E74C3C;0;2;0;20;
+A2;3498DB;0;2;0;3;
+A0;F39C12;0;1;0;0;

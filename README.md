@@ -375,8 +375,11 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
 ### Como os servidores executam (req. 1.1, 2.1 e 2.2; seção 2.8 do capítulo)
 
 - Havendo algum servidor, aperiódicas e esporádicas **não disputam a CPU sozinhas**:
-  quando chegam, vão para uma **fila global FIFO** (pela chegada da ativação; empate
-  pelo id).
+  quando chegam, vão para uma **fila global**. A ordem da fila segue a resposta do
+  professor sobre a seção 2.8.2: quem tem prazo vem primeiro, pelo **deadline mais
+  próximo (EDF)**; as sem prazo (prazo vazio ou 0) vêm depois, em **FIFO** (pela
+  chegada da ativação; empate pelo id). Sem prazo nenhum, a fila é FIFO pura, como
+  no capítulo. Ex.: `tests/validos/30_fila_do_servidor_por_prazo.txt`.
 - **Sem nenhum servidor** no sistema (resposta do professor), elas **disputam a CPU
   direto** com as periódicas, com a prioridade do algoritmo. Como o escalonador só
   sabe calcular a prioridade de uma periódica, cada uma é vista como periódica: a

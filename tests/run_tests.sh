@@ -115,8 +115,8 @@ for f in servidor_bs servidor_ps servidor_ds servidor_ss servidores_varios; do
 done
 roda_b exemplos/servidor_bs.txt > "$TMP/out"
 grep -q 'CPU0: \[0,4)A \[4,10)B \[10,14)A \[14,16)B \[16,18)E(BS1) \[18,20)C(BS1) \[20,24)A' "$TMP/out" \
-    && grep -q '\[36,37)D(BS1) \[37,39)E(BS1)' "$TMP/out" \
-    && ok "BS: só executa na CPU livre, em ordem de chegada (E, C, D)" \
+    && grep -q '\[36,38)E(BS1) \[38,39)D(BS1)' "$TMP/out" \
+    && ok "BS: só executa na CPU livre; E (com prazo) vai antes, C e D (sem prazo) em FIFO" \
     || falha "servidor BS" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
 roda_b exemplos/servidor_ps.txt > "$TMP/out"
 grep -q 'CPU0: \[0,8)A \[8,10)B \[10,12)C(PS1) \[12,20)B \[20,28)A \[28,30)B \[30,31)D(PS1)' "$TMP/out" \
@@ -142,6 +142,11 @@ grep -q '\[30,31)W(PS1) \[31,33)W(DS1)' "$TMP/out" && ok "vários servidores: W 
 grep -q 'class="listras"' "$TMP/g.svg" && grep -q 'class="aper"' "$TMP/g.svg" && grep -q 'class="srv-entrada"' "$TMP/g.svg" \
     && ok "SVG: servidor listrado, aperiódica com borda tracejada e entrada do servidor marcada" \
     || falha "desenho dos servidores no SVG"
+roda_b tests/validos/30_fila_do_servidor_por_prazo.txt > "$TMP/out"
+grep -q 'CPU0: \[0,2)A2(PS1) \[2,4)desligada \[4,6)A1(PS1) \[6,8)desligada \[8,9)A0(PS1)' "$TMP/out" \
+    && grep -q 'Nenhum prazo perdido' "$TMP/out" \
+    && ok "fila do servidor: A2 (deadline 3) antes de A1 (deadline 20), e A0 (sem prazo) por último" \
+    || falha "ordem da fila do servidor pelo prazo" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
 roda_b tests/validos/27_esporadica_intervalo_minimo.txt > "$TMP/out"
 grep -q 'tarefa esporádica E ignorada: as ocorrências 0 e 5 estão a 5 tick(s) uma da outra, menos que o intervalo mínimo' "$TMP/out" \
     && grep -q 'tarefa esporádica F: 3 ocorrência(s)' "$TMP/out" \
