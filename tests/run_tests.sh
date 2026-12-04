@@ -18,7 +18,7 @@ ok()    { total=$((total + 1)); printf '  ok    %s\n' "$1"; }
 falha() { total=$((total + 1)); falhas=$((falhas + 1)); printf '  FALHA %s\n' "$1"; if [ -n "$2" ]; then printf '        %s\n' "$2"; fi; return 0; }
 
 echo "== Arquivos válidos: devem carregar e simular até o fim"
-for f in tests/validos/*.txt; do
+for f in tests/validos/*.txt tests/testeProf/*.txt; do
     if ! $BIN "$f" --validar --sem-cor > "$TMP/out" 2>&1; then
         falha "$f (validar)" "$(grep erro "$TMP/out" | head -3)"
         continue
