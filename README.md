@@ -393,10 +393,10 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
   quando **tem capacidade e tem o que executar**.
 - O servidor que ganha a CPU tira a primeira tarefa da fila e fica com ela: ela
   fica **inacessível para os outros servidores** (req. 2.2), mesmo enquanto ele é
-  preemptado. Ele a larga quando ela termina a ativação ou quando a **capacidade
-  dele acaba**: aí ela volta para a fila, no lugar dela, e outro servidor pode
-  continuá-la (ex.: `exemplos/servidores_varios.txt`, W começa no PS1 e termina
-  no DS1).
+  preemptado e **mesmo quando a capacidade dele acaba**: aí ela espera a recarga
+  desse servidor (resposta do professor: a aperiódica "continua presa a ele até
+  terminar"). Ex.: `exemplos/servidores_varios.txt`, X fica com o DS1 e termina
+  depois da recarga dele, e W fica com o PS1 até terminar.
 - Cada tick de execução gasta 1 da capacidade do servidor e 1 do restante da
   tarefa.
 
@@ -688,8 +688,7 @@ de tamanho.
 - **Projeto B** (detalhes na seção "Projeto B"): o tipo da tarefa sai do período e
   do id; aperiódicas e esporádicas executam por servidores, numa fila (sem nenhum
   servidor, disputam a CPU direto com as periódicas); a
-  tarefa fica com o servidor que a pegou até terminar ou até a capacidade dele
-  acabar; a esporádica que viola o intervalo mínimo é ignorada com aviso; o teste
+  tarefa fica com o servidor que a pegou até terminar, mesmo sem capacidade; a esporádica que viola o intervalo mínimo é ignorada com aviso; o teste
   de escalonabilidade roda antes de aceitar cada tarefa; as perdas de prazo de
   aperiódicas/esporádicas são marcadas com um contador (e não com um bit por
   ativação) porque uma esporádica pode ter mais de 32 ocorrências.

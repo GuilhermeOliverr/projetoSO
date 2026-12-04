@@ -134,10 +134,14 @@ grep -q 'CPU0: \[0,2)A \[2,9)B \[9,10)C(SS1) \[10,12)A \[12,13)C(SS1) \[13,16)B 
     && ok "SS (figura 2.17): recargas em RT = 9 + 20 = 29 e 16 + 20 = 36" \
     || falha "servidor SS" "$(grep -E 'CPU0:|SS1 recarga' "$TMP/out" | cut -c1-120)"
 roda_b exemplos/servidores_varios.txt > "$TMP/out"
-grep -q 't=1 X entrou no servidor DS1' "$TMP/out" && grep -q 't=4 X entrou no servidor SS1' "$TMP/out" \
-    && ok "vários servidores: X volta para a fila quando o DS1 fica sem capacidade e o SS1 a continua" \
-    || falha "vários servidores: troca de servidor" "$(grep 'entrou no servidor' "$TMP/out" | head -3 | tr '\n' ' ')"
-grep -q '\[30,31)W(PS1) \[31,33)W(DS1)' "$TMP/out" && ok "vários servidores: W começa no PS1 e termina no DS1" \
+# Resposta do professor: sem capacidade, a tarefa continua com o servidor
+# até terminar (espera a recarga dele), e não passa para outro.
+grep -q 't=1 X entrou no servidor DS1' "$TMP/out" && grep -q '\[8,9)X(DS1)' "$TMP/out" \
+    && ! grep -q 'X entrou no servidor SS1' "$TMP/out" \
+    && ok "vários servidores: X fica com o DS1 sem capacidade e termina após a recarga (t = 8)" \
+    || falha "vários servidores: X com o DS1" "$(grep 'entrou no servidor' "$TMP/out" | head -3 | tr '\n' ' ')"
+grep -q '\[30,31)W(PS1)' "$TMP/out" && grep -q '\[35,36)W(PS1)' "$TMP/out" && grep -q '\[40,41)W(PS1)' "$TMP/out" \
+    && ok "vários servidores: W fica com o PS1 até terminar (1 tick por período)" \
     || falha "vários servidores: W" "$(grep 'CPU0:' "$TMP/out" | cut -c1-160)"
 grep -q 'class="listras"' "$TMP/g.svg" && grep -q 'class="aper"' "$TMP/g.svg" && grep -q 'class="srv-entrada"' "$TMP/g.svg" \
     && ok "SVG: servidor listrado, aperiódica com borda tracejada e entrada do servidor marcada" \

@@ -1,7 +1,8 @@
 # Vários servidores ao mesmo tempo, parte B: PS, DS, SS e BS dividem uma única
-# fila FIFO de aperiódicas e esporádicas. O servidor que pega uma tarefa fica
-# com ela (inacessível para os outros, req. 2.2) até ela terminar ou até a
-# capacidade dele acabar, quando ela volta para a fila e outro a continua.
+# fila de aperiódicas e esporádicas. O servidor que pega uma tarefa fica com
+# ela (inacessível para os outros, req. 2.2) até ela terminar, mesmo sem
+# capacidade (resposta do professor): X fica com o DS1 e termina depois da
+# recarga dele (t = 8), e W fica com o PS1 e executa 1 tick por período dele.
 # X, Y e W são aperiódicas, Z é esporádica (intervalo mínimo 10).
 RM;2;1
 A;E74C3C;0;2;10;10
