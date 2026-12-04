@@ -409,7 +409,8 @@ O tipo sai do próprio arquivo, sem coluna nova, e fica no TCB (`tipo`, `srv`):
 
 Os servidores terminam junto com a última tarefa que não é servidor. Conferido
 contra as figuras 2.15 a 2.17 com os tempos multiplicados por 2 (o simulador usa
-ticks inteiros): `exemplos/servidor_ps.txt` e `exemplos/servidor_ss.txt`.
+ticks inteiros): `exemplos/servidor_ps.txt`, `exemplos/servidor_ds.txt` e
+`exemplos/servidor_ss.txt`.
 
 ### Teste de escalonabilidade (req. 3)
 
@@ -428,14 +429,18 @@ primeiro e depois aperiódicas e esporádicas (que dependem dos servidores).
 - **U** = soma de C/P das periódicas e dos servidores PS, DS e SS. O BS não conta
   (só usa tempo livre); aperiódica e esporádica também não (quem gasta CPU por elas
   é o servidor).
-- **RM**: limite de Liu & Layland `n(2^(1/n)-1)`, com PS e SS como tarefas
-  periódicas (o capítulo diz isso dos dois). Com DS, a equação [19] do capítulo na
-  forma para n tarefas: `U_P <= n(((U_DS+2)/(2U_DS+1))^(1/n) - 1)`. Esse limite é só
-  suficiente; quando U passa dele com 1 CPU, vale a **análise de tempo de
-  resposta** da seção 2.5 (exata para prazo <= período), com o DS entrando com
-  jitter P - C (ele pode executar no fim de um período e no começo do seguinte).
-  Por isso a figura 2.17 (U = 0,879) é aceita e a figura 2.6 com RM é recusada (B
-  teria R = 55 > 50, a perda que o livro mostra).
+- **RM**: limite de Liu & Layland `n(2^(1/n)-1)`, com cada servidor PS, DS e SS
+  como uma tarefa periódica de C e P iguais aos dele. O capítulo diz isso do PS e
+  do SS. Para o DS ele dá a equação [19], mas avisa que ela "é válida somente para
+  um muito grande número de tarefas periódicas", o que não é o caso dos conjuntos
+  do simulador; usá-la recusava a própria figura 2.16. Por isso o DS é tratado
+  como o PS (o professor: "o servidor é uma tarefa periódica e deve ser tratada
+  como tal"). Se o DS atrasar alguém além do previsto (ele pode executar em
+  qualquer ponto do período), a perda de prazo aparece no Gantt. O limite de Liu
+  & Layland é só suficiente; quando U passa dele com 1 CPU, vale a **análise de
+  tempo de resposta** da seção 2.5 (exata para prazo <= período). Por isso as
+  figuras 2.15, 2.16 (U = 1,0) e 2.17 (U = 0,879) são aceitas e a figura 2.6 com
+  RM é recusada (B teria R = 55 > 50, a perda que o livro mostra).
 - **EDF**: U <= 1. **Outros algoritmos** (fórmula ou plugin): só a condição
   necessária U <= 1.
 - **M CPUs**: o limite de 1 CPU vezes M. O capítulo só tem testes para 1 CPU; é a
@@ -467,11 +472,11 @@ escalonabilidade.
 
 | Arquivo | O que mostra |
 |---|---|
-| `exemplos/servidor_bs.txt` | BS usando só a CPU livre, em ordem de chegada |
+| `exemplos/servidor_bs.txt` | BS usando só a CPU livre; a esporádica (com prazo) antes das aperiódicas sem prazo |
 | `exemplos/servidor_ps.txt` | figura 2.15: o PS perde a capacidade e D espera o próximo período |
-| `exemplos/servidor_ds.txt` | o DS guarda a capacidade e atende D na hora (a carga da figura 2.16 não passa na eq. [19], então foi reduzida) |
+| `exemplos/servidor_ds.txt` | figura 2.16: o DS guarda a capacidade e atende C e D na hora |
 | `exemplos/servidor_ss.txt` | figura 2.17: recargas em RT = 29 e 36 |
-| `exemplos/servidores_varios.txt` | PS, DS, SS e BS na mesma fila; uma tarefa passa de um servidor a outro |
+| `exemplos/servidores_varios.txt` | PS, DS, SS e BS na mesma fila; cada tarefa fica com o servidor que a pegou até terminar |
 
 Todos passam no teste de escalonabilidade e são conferidos por `make test`.
 

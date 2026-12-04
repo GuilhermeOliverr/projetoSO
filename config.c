@@ -1356,15 +1356,19 @@ void config_linha_tarefa(const TarefaCfg *t, char *buf, size_t tam) {
  * qualquer tarefa, de todos os tipos. Os testes são os do capítulo
  * "Escalonamento de Tempo Real", que comparam a utilização U = soma de C/P
  * com um limite:
- *   - RM: Liu & Layland, U <= n(2^(1/n) - 1) (equação [2] do capítulo). O
- *     PS e o SS entram como uma tarefa periódica a mais, de C e P iguais aos
- *     do servidor (o capítulo diz isso dos dois). O DS não: ele pode executar
- *     em qualquer ponto do período e atrasa mais as outras, e o capítulo dá
- *     a equação [19], U_P <= ln((U_DS + 2)/(2 U_DS + 1)), que vale para
- *     muitas tarefas. Usamos a forma dela para n tarefas, a de Lehoczky, Sha
- *     e Strosnider, de onde a [19] sai quando n cresce:
- *         U_P <= n(((U_DS + 2)/(2 U_DS + 1))^(1/n) - 1).
- *     Sem DS (U_DS = 0) ela é exatamente Liu & Layland;
+ *   - RM: Liu & Layland, U <= n(2^(1/n) - 1) (equação [2] do capítulo).
+ *     Cada servidor PS, DS ou SS entra como uma tarefa periódica a mais, de
+ *     C e P iguais aos do servidor. O capítulo diz isso do PS e do SS. Para
+ *     o DS ele dá a equação [19], U_P <= ln((U_DS + 2)/(2 U_DS + 1)), mas
+ *     avisa que ela "é válida somente para um muito grande número de
+ *     tarefas periódicas", então não vale para os conjuntos pequenos do
+ *     simulador. Usá-la mesmo assim recusava a figura 2.16 do capítulo, que
+ *     mostra o DS funcionando com a carga da figura 2.15 (aceita com o PS).
+ *     Por isso o DS é tratado como o PS (o professor também disse: "o
+ *     servidor é uma tarefa periódica e deve ser tratada como tal"). O DS
+ *     pode atrasar mais as outras do que uma periódica (ele executa em
+ *     qualquer ponto do período), e se isso acontecer a perda de prazo
+ *     aparece no Gantt;
  *   - EDF: U <= 1 (servidores PS, DS e SS também como tarefas periódicas);
  *   - outro algoritmo (fórmula ou plugin): não há teste próprio; vale só a
  *     condição necessária U <= 1 (nenhuma CPU trabalha mais que 100%);
@@ -1401,21 +1405,18 @@ static double raiz_n(double x, int n) {
     return lo;
 }
 
-/* Limite total (periódicas + DS) do RM para n tarefas periódicas (contando
- * PS e SS) e DS de utilização u_ds. Ex.: n = 3, u_ds = 0 -> 0,780. */
-double limite_rm(int n, double u_ds) {
-    /* Sem periódicas: só DS. O limite é a própria U_DS (até 1 CPU cheia). */
-    if (n <= 0) return u_ds > 0 && u_ds < 1.0 ? u_ds : 1.0;
-    double x = (u_ds + 2.0) / (2.0 * u_ds + 1.0);
-    double lim = n * (raiz_n(x, n) - 1.0) + u_ds;
-    return lim < 1.0 ? lim : 1.0;
+/* Limite de Liu & Layland do RM para n tarefas periódicas (contando os
+ * servidores PS, DS e SS): n(2^(1/n) - 1). Ex.: n = 3 -> 0,780. */
+double limite_rm(int n) {
+    if (n <= 0) return 1.0;
+    return n * (raiz_n(2.0, n) - 1.0);
 }
 
 void teste_calcular(const ItemTeste *v, int n, int alg, int ncpus, ResultadoTeste *r) {
     memset(r, 0, sizeof *r);
-    double u_ds = 0, u_per = 0, banda = 0;
+    double u_per = 0, banda = 0;
     int nper = 0;
-    bool tem_bs = false, tem_ds = false;
+    bool tem_bs = false;
     for (int i = 0; i < n; i++) {
         const ItemTeste *x = &v[i];
         double u = tarefa_utilizacao(x->tipo, x->srv, x->duracao, x->periodo);
@@ -1424,27 +1425,20 @@ void teste_calcular(const ItemTeste *v, int n, int alg, int ncpus, ResultadoTest
             if (x->srv == SRV_BS) tem_bs = true;
             else banda += u;
         }
-        if (x->srv == SRV_DS) {
-            u_ds += u;
-            tem_ds = true;
-        } else if (u > 0) {
+        if (u > 0) {   /* periódicas e servidores PS, DS e SS */
             u_per += u;
             nper++;
         }
         if (x->tipo == TIPO_ESPORADICA && x->periodo < 0) r->u_esp += (double)x->duracao / -x->periodo;
     }
-    r->u = u_per + u_ds;
+    r->u = u_per;
     int m = ncpus > 0 ? ncpus : 1;
     const Escalonador *e = sched_obter(alg);
     const char *nome = e ? e->nome : "?";
     double lim1 = 1.0;
     if (e && str_ieq(nome, "RM")) {
-        lim1 = limite_rm(nper, u_ds);
-        if (tem_ds)
-            snprintf(r->regra, sizeof r->regra, "RM com DS, eq. [19] do capítulo para n = %d: "
-                     "n((U_DS+2)/(2U_DS+1))^(1/n) - n + U_DS", nper);
-        else
-            snprintf(r->regra, sizeof r->regra, "RM, Liu & Layland: n(2^(1/n)-1) com n = %d", nper);
+        lim1 = limite_rm(nper);
+        snprintf(r->regra, sizeof r->regra, "RM, Liu & Layland: n(2^(1/n)-1) com n = %d", nper);
     } else if (e && str_ieq(nome, "EDF")) {
         snprintf(r->regra, sizeof r->regra, "EDF: U <= 1");
     } else {
@@ -1463,15 +1457,14 @@ void teste_calcular(const ItemTeste *v, int n, int alg, int ncpus, ResultadoTest
  * O teste de Liu & Layland é só SUFICIENTE: um conjunto acima do limite
  * ainda pode ser escalonável (ex.: a figura 2.17, U = 0,879 > 0,780). Quando
  * U passa do limite, esta análise decide de vez: para cada tarefa i,
- *     R = C_i + soma, sobre as mais prioritárias j, de ceil((R + J_j)/P_j) C_j
+ *     R = C_i + soma, sobre as mais prioritárias j, de ceil(R/P_j) C_j
  * repetida até R parar de mudar; se R passa do prazo (ou do período, o que
  * for menor), a tarefa i perde prazo no pior caso. Mais prioritária no RM =
  * período menor; período igual conta como mais prioritária (lado seguro).
- * J_j (jitter) é 0, exceto no DS: ele pode executar no fim de um período e
- * de novo no começo do seguinte (o "efeito de execução adiada" do
- * capítulo), o que equivale a um jitter de P - C. PS e SS entram como
- * tarefas periódicas comuns; BS, aperiódicas e esporádicas não entram (não
- * atrasam ninguém). Ex. da figura 2.6 com RM: B tem R = 25 + 3x10 = 55 > 50.
+ * Os servidores PS, DS e SS entram como tarefas periódicas comuns, de C e P
+ * iguais aos do servidor (ver o teste no topo desta seção); BS, aperiódicas
+ * e esporádicas não entram (não atrasam ninguém). Ex. da figura 2.6 com
+ * RM: B tem R = 25 + 3x10 = 55 > 50.
  * Devolve -1 se todas cabem; senão o índice da 1ª que não cabe, com o R e o
  * limite dela. */
 static int analise_resposta_rm(const ItemTeste *v, int n, long long *r_out, int *lim_out) {
@@ -1487,8 +1480,7 @@ static int analise_resposta_rm(const ItemTeste *v, int n, long long *r_out, int 
                 const ItemTeste *b = &v[j];
                 if (j == i || b->periodo > a->periodo) continue;
                 if (tarefa_utilizacao(b->tipo, b->srv, b->duracao, b->periodo) <= 0) continue;
-                long long jit = b->srv == SRV_DS ? b->periodo - b->duracao : 0;
-                r += (ant + jit + b->periodo - 1) / b->periodo * b->duracao;   /* ceil((R + J)/P) * C */
+                r += (ant + b->periodo - 1) / b->periodo * b->duracao;   /* ceil(R/P) * C */
             }
         }
         if (r > lim) {

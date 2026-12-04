@@ -171,8 +171,8 @@ typedef struct {
 
 extern bool g_teste_escalonabilidade;   // false com --sem-teste: toda tarefa é aceita (para mostrar sobrecarga e perda de prazo)
 
-// Limite do RM com n tarefas e servidores DS de utilização total u_ds: n((u_ds+2)/(2u_ds+1))^(1/n) - n (+ u_ds); com u_ds = 0 é Liu & Layland
-double limite_rm(int n, double u_ds);
+// Limite de Liu & Layland do RM com n tarefas periódicas (contando os servidores PS, DS e SS): n(2^(1/n) - 1)
+double limite_rm(int n);
 
 // Calcula U, limite, carga das esporádicas e banda dos servidores para as 'n' tarefas de 'v'
 void teste_calcular(const ItemTeste *v, int n, int alg, int ncpus, ResultadoTeste *r);

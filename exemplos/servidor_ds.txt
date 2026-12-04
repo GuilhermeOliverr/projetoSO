@@ -1,10 +1,11 @@
-# Servidor DS (Deferrable Server), parte B: as mesmas chegadas da figura 2.16
-# (tempos x2), mas com a carga periódica pela metade, porque a da figura não
-# passa no teste do DS (eq. [19] do capítulo). Ao contrário do PS, o DS guarda
-# a capacidade: D chega em 24 e executa na hora, sem esperar o próximo período.
+# Servidor DS (Deferrable Server), parte B: figura 2.16 do capítulo, com os
+# tempos multiplicados por 2 (a mesma carga da figura 2.15 do PS). Ao contrário
+# do PS, o DS guarda a capacidade: em t = 0 não há aperiódica e ele não perde
+# nada, C chega em 10 e executa na hora, e D chega em 24 e também executa na
+# hora (preempta A), sem esperar o próximo período.
 RM;2;1
-A;E74C3C;0;4;20;20
-B;3498DB;0;8;40;40
+A;E74C3C;0;8;20;20
+B;3498DB;0;16;40;40
 DS1;2ECC71;0;2;10;10
 C;F39C12;10;2;0
 D;9B59B6;24;1;0

@@ -106,12 +106,18 @@ grep -q 'tarefa X impedida de ser escalonada: com ela a utilização seria U = 1
     || falha "teste ao adicionar tarefa" "$(grep -i impedida "$TMP/out" | head -1)"
 
 echo "== Servidores (parte B): um caso por servidor e um com vários"
-# Os cinco arquivos estão em exemplos/ e passam no teste de escalonabilidade
-# sem --sem-teste. PS e SS são as figuras 2.15 e 2.17 com os tempos x2.
+# Os cinco arquivos estão em exemplos/, carregam e passam no teste de
+# escalonabilidade sem --sem-teste. PS, DS e SS são as figuras 2.15, 2.16 e
+# 2.17 com os tempos x2.
 for f in servidor_bs servidor_ps servidor_ds servidor_ss servidores_varios; do
     roda_b exemplos/$f.txt > "$TMP/out"
-    grep -q 'impedida' "$TMP/out" && falha "exemplos/$f.txt: nenhuma tarefa deveria ser impedida" \
-        || ok "exemplos/$f.txt: todas as tarefas passam no teste de escalonabilidade"
+    if ! grep -q 'Estatísticas por tarefa' "$TMP/out"; then
+        falha "exemplos/$f.txt: deveria carregar e simular" "$(grep erro "$TMP/out" | head -2)"
+    elif grep -q 'impedida' "$TMP/out"; then
+        falha "exemplos/$f.txt: nenhuma tarefa deveria ser impedida" "$(grep impedida "$TMP/out" | head -1 | cut -c1-120)"
+    else
+        ok "exemplos/$f.txt: carrega e todas as tarefas passam no teste de escalonabilidade"
+    fi
 done
 roda_b exemplos/servidor_bs.txt > "$TMP/out"
 grep -q 'CPU0: \[0,4)A \[4,10)B \[10,14)A \[14,16)B \[16,18)E(BS1) \[18,20)C(BS1) \[20,24)A' "$TMP/out" \
@@ -124,8 +130,9 @@ grep -q 'CPU0: \[0,8)A \[8,10)B \[10,12)C(PS1) \[12,20)B \[20,28)A \[28,30)B \[3
     && ok "PS (figura 2.15): perde a capacidade sem pendência, D espera até t = 30" \
     || falha "servidor PS" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
 roda_b exemplos/servidor_ds.txt > "$TMP/out"
-grep -q '\[10,12)C(DS1)' "$TMP/out" && grep -q '\[24,25)D(DS1)' "$TMP/out" \
-    && ok "DS: guarda a capacidade e atende D na hora, em t = 24" \
+grep -q 'CPU0: \[0,8)A \[8,10)B \[10,12)C(DS1) \[12,20)B \[20,24)A \[24,25)D(DS1) \[25,29)A \[29,35)B' "$TMP/out" \
+    && grep -q 'Nenhum prazo perdido' "$TMP/out" \
+    && ok "DS (figura 2.16): guarda a capacidade e atende C (t = 10) e D (t = 24) na hora" \
     || falha "servidor DS" "$(grep 'CPU0:' "$TMP/out" | cut -c1-120)"
 roda_b exemplos/servidor_ss.txt > "$TMP/out"
 grep -q 'CPU0: \[0,2)A \[2,9)B \[9,10)C(SS1) \[10,12)A \[12,13)C(SS1) \[13,16)B \[16,18)D(SS1)' "$TMP/out" \
