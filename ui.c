@@ -795,8 +795,9 @@ static void detalhes_tarefa(const Simulador *s, int i) {
             if (k->liberadas - k->concluidas > 1)
                 printf("  ativações acumuladas esperando: %d\n", k->liberadas - k->concluidas - 1);
             if (tcb_eh_aperiodica(k))
-                printf("  servidor: %s\n", k->servidor >= 0 ? s->atual.tarefas[k->servidor].id
-                                                            : "nenhum (esperando na fila de aperiódicas)");
+                printf("  servidor: %s\n", k->servidor >= 0             ? s->atual.tarefas[k->servidor].id
+                                           : sim_ha_servidor(&s->atual) ? "nenhum (esperando na fila de aperiódicas)"
+                                           : "nenhum no sistema (disputa a CPU direto com as periódicas)");
         }
         if (k->liberadas < k->total_ativacoes && k->estado != T_TERMINADA)
             printf("  próxima chegada: instante %d\n", k->proxima_chegada);

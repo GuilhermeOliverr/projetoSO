@@ -128,6 +128,9 @@ int sim_servidor_cpu(const Simulador *s, int tick, int c);
 // Escreve em 'buf' os ids das aperiódicas que estão com o servidor 'sv', separados por vírgula: as que executam agora (executando = true) ou as que esperam por ele (false). Devolve quantas
 int sim_aperiodicas_servidor(const Estado *e, int sv, bool executando, char *buf, size_t tam);
 
+// Há algum servidor no sistema que ainda não terminou? Sem nenhum, aperiódicas e esporádicas disputam a CPU direto com as periódicas
+bool sim_ha_servidor(const Estado *e);
+
 int sim_indice(const Estado *e, const char *id);    // Busca o índice da tarefa no vetor de TCBs a partir do seu 'id' (id_iguais); retorna o ÍNDICE, ou -1 se não encontrar
 
 bool sim_ids_inteiros(const Estado *e);    // true se todos os ids do estado atual são inteiros (rótulos "T<id>"; ver id_rotulo)

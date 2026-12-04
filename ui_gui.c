@@ -1888,8 +1888,10 @@ static void linhas_tarefa(const Sessao *z, int i, Linhas *L) {
                     k->concluidas + 1, k->chegada_atual, dl, k->restante, perdeu ? " - PRAZO PERDIDO" : "");
             if (k->liberadas - k->concluidas > 1) lin_add(L, C_TEXTO, false, "Ativações acumuladas esperando: %d", k->liberadas - k->concluidas - 1);
             if (tcb_eh_aperiodica(k))
-                lin_add(L, C_TEXTO, false, "Servidor: %s", k->servidor >= 0 ? e->tarefas[k->servidor].id
-                                                                         : "nenhum (esperando na fila de aperiódicas)");
+                lin_add(L, C_TEXTO, false, "Servidor: %s",
+                        k->servidor >= 0     ? e->tarefas[k->servidor].id
+                        : sim_ha_servidor(e) ? "nenhum (esperando na fila de aperiódicas)"
+                                             : "nenhum no sistema (disputa a CPU direto com as periódicas)");
         }
         if (k->liberadas < k->total_ativacoes && k->estado != T_TERMINADA) lin_add(L, C_TEXTO, false, "Próxima chegada: instante %d", k->proxima_chegada);
     }

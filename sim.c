@@ -244,7 +244,7 @@ static void iniciar_ativacao(TCB *k, int agora) {
  *
  * Como encaixa no tick:
  *   - sem nenhum servidor no sistema, a aperiódica/esporádica disputa a CPU
- *     direto com as periódicas (ver ha_servidor e prioridade_candidata);
+ *     direto com as periódicas (ver sim_ha_servidor e prioridade_candidata);
  *   - havendo servidor, quando ela chega entra na FILA DE APERIÓDICAS, que é
  *     global: as que têm prazo pelo deadline (EDF), as sem prazo em FIFO,
  *     como no capítulo (ver cmp_fila);
@@ -346,16 +346,18 @@ static int aperiodicas_de(const Estado *e, int sv, int *v) {
  * tarefas aperiódicas concorrem com as periódicas diretamente"). Um servidor
  * suspenso pelo usuário, ou que ainda não chegou, continua contando: ele
  * existe, e a aperiódica espera por ele. */
-static bool ha_servidor(const Estado *e) {
+bool sim_ha_servidor(const Estado *e) {
     for (int i = 0; i < e->n; i++)
         if (tcb_eh_servidor(&e->tarefas[i]) && e->tarefas[i].estado != T_TERMINADA) return true;
     return false;
 }
 
-/* Prioridade de uma candidata. A periódica e o servidor vão direto ao
- * escalonador. A aperiódica/esporádica só é candidata sem servidor (ver
- * ha_servidor), e o escalonador sabe calcular a prioridade de uma tarefa
- * periódica: ele recebe uma CÓPIA dela vista como periódica, e só a
+/* Prioridade de uma candidata. A periódica vai direto ao escalonador (o
+ * servidor também, em preparar_servidores; a aperiódica que disputa por ele
+ * copia a prioridade dele, em escalonar). Sem nenhum servidor no sistema (ver
+ * sim_ha_servidor), a aperiódica/esporádica disputa com a prioridade dela, e
+ * o escalonador só sabe calcular a prioridade de uma tarefa periódica: ele
+ * recebe uma CÓPIA dela vista como periódica, e só a
  * prioridade calculada volta para o TCB (o período e o prazo não mudam):
  *   - esporádica: período = intervalo mínimo |periodo|, o pior caso de
  *     chegada dela (é como o capítulo a trata no RM);
@@ -564,7 +566,7 @@ static bool preparar_servidores(Simulador *s, Trabalho *tr) {
     /* Uma aperiódica que executava direto (não havia servidor) e um servidor
      * foi adicionado: a partir de agora ela só executa por ele, então larga
      * a CPU e entra na fila. */
-    if (ha_servidor(e))
+    if (sim_ha_servidor(e))
         for (int i = 0; i < n; i++) {
             TCB *a = &e->tarefas[i];
             if (tcb_eh_aperiodica(a) && a->servidor < 0 && a->estado == T_EXECUTANDO) {
@@ -858,9 +860,9 @@ static bool escalonar(Simulador *s) {
      * Projeto B: o servidor não é candidato; quem disputa a CPU por ele são
      * as aperiódicas que ele vai executar (tr), com a prioridade dele.
      * Sem nenhum servidor no sistema, a aperiódica/esporádica é candidata com
-     * a prioridade dela (ver ha_servidor). O BS também não é candidato: as
+     * a prioridade dela (ver sim_ha_servidor). O BS também não é candidato: as
      * aperiódicas dele só pegam CPU que sobrar, no fim. */
-    bool direto = !ha_servidor(e);
+    bool direto = !sim_ha_servidor(e);
     int nc = 0;
     for (int i = 0; i < n; i++) {
         TCB *k = &e->tarefas[i];
